@@ -67,13 +67,13 @@ On each Uru release, Uru pushes its API spec to this repository (`spec/openapi.j
 3. builds the provider for each platform, writes and GPG-signs `SHA256SUMS`, and creates the GitHub Release with them (`scripts/build.sh`, `scripts/sign.sh`, `scripts/github-release.sh`),
 4. uploads that release and its docs to `registry.metallo.systems` (`scripts/registry-publish.sh`).
 
-A failed step is rerun with the workflow's "Run workflow" button: a version that is tagged only gets what it lacks.
+A failed step is rerun with the release workflow's "Run workflow" button. Left empty, it releases `spec/VERSION`, and a version that is already tagged only gets what it lacks of its GitHub Release and registry entry. Once Uru has pushed a newer spec, give the failed version in the `version` field instead: it must be tagged, and gets only its GitHub Release and registry entry.
 
 The signing key must be RSA or DSA: the Terraform Registry refuses ECC keys. The release workflow takes it from the `GPG_PRIVATE_KEY` and `GPG_PASSPHRASE` secrets.
 
 ## The registry at registry.metallo.systems
 
-`registry/` is a Cloudflare Worker over an R2 bucket. It serves Terraform's provider registry protocol, which OpenTofu speaks too, and each release's docs at `/uru/<version>/docs` (`latest` for the newest release). The release workflow fills the bucket, and the `registry` workflow deploys the Worker when `registry/` changes on `main`. Both use the `CLOUDFLARE_API_TOKEN` secret, whose permissions `.github/workflows/registry.yml` lists, and the org's `CLOUDFLARE_ACCOUNT_ID` secret. Without them a release skips the registry and the deploy is skipped, each with a warning.
+`registry/` is a Cloudflare Worker over an R2 bucket. It serves Terraform's provider registry protocol, which OpenTofu speaks too, and each release's docs at `/uru/<version>/docs` (`latest` for the newest release). The release workflow fills the bucket, and the `registry` workflow deploys the Worker when `registry/` changes on `main`. Both use the `CLOUDFLARE_API_TOKEN` secret, whose permissions `.github/workflows/registry.yml` lists, and the org's `CLOUDFLARE_ACCOUNT_ID` secret. Without them a release and a deploy fail: while this repository is private the registry is the only way to install the provider.
 
 ## Publishing to the public registries
 

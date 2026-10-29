@@ -183,3 +183,9 @@ test("versions sort by number, a release candidate below its final", () => {
   const sorted = ["0.10.0", "0.6.0", "0.6.0-rc.10", "0.6.0-rc.2", "1.0.0-rc.1", "0.9.1"].sort(compareVersions);
   assert.deepEqual(sorted, ["0.6.0-rc.2", "0.6.0-rc.10", "0.6.0", "0.9.1", "0.10.0", "1.0.0-rc.1"]);
 });
+
+test("a malformed escape in the path is 404, not an error", async () => {
+  const res = await get("/v1/providers/%E0/uru/versions");
+  assert.equal(res.status, 404);
+  assert.deepEqual(await res.json(), { errors: ["Not Found"] });
+});

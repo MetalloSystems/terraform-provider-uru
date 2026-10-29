@@ -1,6 +1,5 @@
 # Tests and deploys the registry Worker (registry/) to registry.metallo.systems
-# when it changes on main. Without the Cloudflare secret the deploy is skipped
-# with a warning.
+# when it changes on main. Without the Cloudflare secrets the deploy fails.
 #
 #   secrets  CLOUDFLARE_API_TOKEN   the registry's token, shared with release.yml:
 #                                     Workers Scripts Write on the account
@@ -38,7 +37,7 @@ jobs:
       - name: Deploy
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "::warning::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set: the registry is not deployed"
-            exit 0
+            echo "::error::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set: the registry cannot be deployed" >&2
+            exit 1
           fi
           scripts/registry-deploy.sh

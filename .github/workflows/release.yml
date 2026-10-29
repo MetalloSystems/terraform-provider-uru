@@ -12,7 +12,8 @@
 #                                   which lists its permissions. This workflow uses only
 #                                   Workers R2 Storage Bucket Item Write on uru-registry
 #            CLOUDFLARE_ACCOUNT_ID  org-level. Without the two Cloudflare secrets a
-#                                   release skips the registry with a warning
+#                                   release fails: the registry is the only install
+#                                   path while the repository is private
 #
 # The public Terraform Registry and the OpenTofu registry read the GitHub
 # Release themselves once the repository is public and registered with them
@@ -23,8 +24,15 @@ on:
   push:
     branches: [main, "release/**"]
     paths: ["spec/**"]
-  # A rerun by hand, for example after a failed build.
+  # A rerun by hand, for example after a failed build. With a version, which
+  # must be tagged, it finishes that version's GitHub Release and registry
+  # entry, after Uru has pushed a newer spec.
   workflow_dispatch:
+    inputs:
+      version:
+        description: A tagged version to finish, for example 0.6.0. Empty releases spec/VERSION
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -57,8 +65,9 @@ jobs:
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          VERSION: ${{ inputs.version }}
         run: |
           gh --version | head -1
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          scripts/release.sh
+          scripts/release.sh ${VERSION:+"$VERSION"}

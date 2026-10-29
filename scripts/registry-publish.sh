@@ -7,8 +7,11 @@
 #
 #   scripts/registry-publish.sh <version>
 #
-# Without Cloudflare credentials it says so and publishes nothing: the
-# registry is optional for a release.
+# Without Cloudflare credentials it fails: while the repository is private the
+# registry is the only way to install the provider.
+#
+# release.json carries the public half of the key in GNUPGHOME, so a backfill
+# after the signing key changed would serve the new key with old signatures.
 #
 #   CLOUDFLARE_API_TOKEN   token with Workers R2 Storage Bucket Item Write on the bucket
 #   CLOUDFLARE_ACCOUNT_ID  the account that holds the bucket
@@ -42,8 +45,8 @@ if [ -n "$local_dir" ]; then
 else
 	where=--remote
 	if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
-		echo "::warning::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set: $tag is not published to $url"
-		exit 0
+		echo "::error::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set: $tag cannot be published to $url" >&2
+		exit 1
 	fi
 	if curl -fsS -o /dev/null "$url/v1/providers/metallo/uru/$version/download/linux/amd64"; then
 		echo "$url already serves $version: nothing to do"

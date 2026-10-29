@@ -18,10 +18,19 @@ export default {
       return json({ errors: ["Method Not Allowed"] }, 405);
     }
     const url = new URL(request.url);
-    const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
-    return (await route(parts, url, env.REGISTRY)) ?? notFound();
+    const parts = pathParts(url.pathname);
+    return (parts && (await route(parts, url, env.REGISTRY))) ?? notFound();
   },
 };
+
+// The path's segments, decoded, or null for a malformed escape.
+function pathParts(pathname) {
+  try {
+    return pathname.split("/").filter(Boolean).map(decodeURIComponent);
+  } catch {
+    return null;
+  }
+}
 
 async function route(parts, url, bucket) {
   if (parts.join("/") === ".well-known/terraform.json") {

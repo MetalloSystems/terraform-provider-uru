@@ -5,10 +5,13 @@
 # creates its signed GitHub Release (scripts/github-release.sh) and publishes it
 # to registry.metallo.systems (scripts/registry-publish.sh). Never forces a push.
 #
-#   scripts/release.sh
+#   scripts/release.sh [<version>]
 #
 # A version that already has its tag only gets what it lacks of its GitHub
-# Release and its registry entry, so a rerun backfills them. The placeholder
+# Release and its registry entry, so a rerun backfills them. A version given on
+# the command line must be tagged already, and gets only that: it finishes a
+# release whose Release or upload failed after Uru pushed the next spec, which
+# a rerun from spec/VERSION would no longer reach. The placeholder
 # version 0.0.0 the repository starts from releases nothing. If validation or a
 # test fails, nothing is committed or tagged.
 #
@@ -21,9 +24,13 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 . "$root/scripts/pins.sh"
 
-version=$(cat spec/VERSION)
+version=${1:-$(cat spec/VERSION)}
 check_version "$version"
 tag=v$version
+if [ $# -eq 1 ] && ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+	echo "$tag is not tagged: only a tagged version can be finished by name" >&2
+	exit 1
+fi
 
 if [ "$version" = 0.0.0 ]; then
 	echo "spec/VERSION is the placeholder 0.0.0: nothing to release"

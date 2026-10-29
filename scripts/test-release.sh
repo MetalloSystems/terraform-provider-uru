@@ -156,4 +156,34 @@ dry=$(cd "$repo" && URU_PROVIDER_DRY_RUN=1 GNUPGHOME="$tmp/no-gnupg" scripts/git
 printf '%s\n' "$dry" | grep -Fqx -- "- one" || fail "the notes lack the entry"
 printf '%s\n' "$dry" | grep -Fqx "terraform-provider-uru_0.6.0_linux_amd64.zip" || fail "the release lacks the built files"
 if printf '%s\n' "$dry" | grep -Fq "SHA256SUMS.sig"; then fail "a dry run without a key signed the release"; fi
+
+# A version named on the command line, already tagged, gets only its GitHub Release
+# and registry entry, whatever spec/VERSION says: the way to finish a release whose
+# Release or upload failed after Uru pushed the next spec. An untagged one is refused.
+rerun=$tmp/rerun-repo
+mkdir "$rerun"
+cp -R "$root/scripts" "$rerun/scripts"
+mkdir "$rerun/spec"
+echo 0.6.0 >"$rerun/spec/VERSION"
+printf '#!/bin/sh\necho "github-release $1"\n' >"$rerun/scripts/github-release.sh"
+printf '#!/bin/sh\necho "registry-publish $1"\n' >"$rerun/scripts/registry-publish.sh"
+(
+	cd "$rerun"
+	git init -q -b main
+	git add -A
+	git -c commit.gpgsign=false -c user.name=test -c user.email=test@example.com commit -q -m main
+	git -c tag.gpgsign=false tag v0.5.1
+)
+got=$(cd "$rerun" && scripts/release.sh 0.5.1)
+printf '%s\n' "$got" | grep -Fqx "github-release 0.5.1" || fail "a rerun of 0.5.1 did not create its GitHub Release: $got"
+printf '%s\n' "$got" | grep -Fqx "registry-publish 0.5.1" || fail "a rerun of 0.5.1 did not publish it to the registry: $got"
+if out=$(cd "$rerun" && scripts/release.sh 0.5.2 2>&1); then fail "a rerun of an untagged version should fail"; fi
+printf '%s\n' "$out" | grep -Fq "v0.5.2 is not tagged" || fail "an untagged rerun should say so: $out"
+
+# The registry is the only way to install the provider while the repository is
+# private, so a release without Cloudflare credentials fails.
+if out=$(env -u CLOUDFLARE_API_TOKEN -u CLOUDFLARE_ACCOUNT_ID "$root/scripts/registry-publish.sh" 0.6.0 2>&1); then
+	fail "registry-publish.sh without Cloudflare credentials should fail"
+fi
+printf '%s\n' "$out" | grep -Fq "CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set" || fail "registry-publish.sh should name the missing credentials: $out"
 echo RELEASE_SCRIPTS_OK
