@@ -343,14 +343,22 @@ test("the version picker opens from a labelled button with a focus ring, and Esc
   assert.match(summary[1], /focus-visible:ring-3/);
   assert.match(summary[2], /<svg[^>]*aria-hidden="true"/);
   assert.match(html, /<script>[^<]*'Escape'[^<]*<\/script>\s*<\/body>/);
+  assert.match(html, /<script>[^<]*'focusout'[^<]*relatedTarget[^<]*<\/script>\s*<\/body>/);
 });
 
-test("at phone width the header keeps the title on one line and leaves the latest marker to the picker", async () => {
+test("at phone width the header cuts the title short rather than scroll sideways, and leaves the latest marker to the picker", async () => {
   for (const path of ["/uru/0.6.0/docs", "/uru/0.7.0-rc.1/docs"]) {
     const header = (await (await get(path)).text()).match(/<header[^>]*>([\s\S]*?)<\/header>/)[1];
     const title = header.match(/<a href="\/uru\/latest\/docs" class="([^"]*)">Uru Terraform Provider</)[1].split(" ");
-    assert.ok(title.includes("whitespace-nowrap"));
+    assert.ok(title.includes("min-w-0") && title.includes("truncate"));
     const status = header.replace(/<details[\s\S]*?<\/details>/, "").match(/<(?:span|a) [^>]*class="([^"]*)"[^>]*>(?:latest|Go to the latest version)</)[1].split(" ");
     assert.ok(status.includes("hidden") && status.includes("sm:inline-flex"), path);
   }
+});
+
+test("a version picker item reads as its version, a space, then its marker", async () => {
+  const menu = (await (await get("/uru/0.6.0/docs")).text()).match(/<details id="docs-versions"[^>]*>([\s\S]*?)<\/details>/)[1];
+  const item = menu.match(/<a href="\/uru\/0.6.0\/docs"[^>]*>([\s\S]*?)<\/a>/)[1];
+  assert.equal(item.replace(/<[^>]*>/g, ""), "0.6.0 latest");
+  assert.match(item, /<svg[^>]*class="size-3\.5"/);
 });

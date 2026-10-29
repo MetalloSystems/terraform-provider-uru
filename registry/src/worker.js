@@ -145,12 +145,12 @@ function versionPicker(version, newest, versions) {
   const items = versions
     .map((v) => {
       const current = v.version === version ? ' aria-current="page"' : "";
-      const tag = v.version === newest ? `<span class="inline-flex ${LATEST_TAG}">latest</span>` : "";
+      const tag = v.version === newest ? ` <span class="inline-flex ${LATEST_TAG}">latest</span>` : "";
       const check = v.version === version ? CHECK_ICON : "";
       return `<li><a href="${v.href}"${current} class="relative flex items-center gap-2.5 rounded-2xl py-2 pr-8 pl-3 text-sm font-medium outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground"><span class="truncate font-mono">${escapeHTML(v.version)}</span>${tag}<span class="absolute end-2 flex size-3.5 items-center justify-center">${check}</span></a></li>`;
     })
     .join("");
-  return `<details id="docs-versions" class="group/versions relative">
+  return `<details id="docs-versions" class="group/versions relative shrink-0">
 <summary aria-label="Version ${escapeHTML(version)}, choose another" class="flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-3xl border border-transparent bg-input/50 px-3 font-mono text-xs outline-none transition-[color,box-shadow,background-color] hover:bg-input focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 [&::-webkit-details-marker]:hidden">${escapeHTML(version)}${CHEVRON_ICON}</summary>
 <div class="scroll-thin absolute top-full right-0 z-20 mt-1 max-h-[calc(100svh-4.5rem)] w-60 overflow-y-auto rounded-3xl bg-popover p-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/5 sm:right-auto sm:left-0 dark:ring-foreground/10">
 <p id="docs-versions-label" class="px-3 py-2.5 text-xs text-muted-foreground">Versions</p>
@@ -195,7 +195,7 @@ function docsPage({ type, version, newest, page, pages, versions, body }) {
 <div class="mx-auto flex h-14 max-w-7xl items-center gap-3 px-4">
 <input type="checkbox" id="docs-nav" class="peer sr-only md:hidden">
 <label for="docs-nav" class="-ml-2 flex size-9 cursor-pointer items-center justify-center rounded-md hover:bg-muted peer-focus-visible:ring-2 peer-focus-visible:ring-ring md:hidden">${MENU_ICON}<span class="sr-only">Pages</span></label>
-<a href="${latestHref}" class="font-semibold tracking-tight whitespace-nowrap">Uru Terraform Provider</a>
+<a href="${latestHref}" class="min-w-0 truncate font-semibold tracking-tight">Uru Terraform Provider</a>
 ${versionPicker(version, newest, versions)}
 ${status}
 </div>
@@ -232,15 +232,17 @@ const MENU_ICON =
 const CHEVRON_ICON =
   '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="pointer-events-none size-4 shrink-0 text-muted-foreground transition-transform group-open/versions:rotate-180"><path d="m6 9 6 6 6-6"/></svg>';
 const CHECK_ICON =
-  '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="size-4"><path d="M20 6 9 17l-5-5"/></svg>';
+  '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="size-3.5"><path d="M20 6 9 17l-5-5"/></svg>';
 
 // The design system's badge, in the primary tint the active page link uses.
 const LATEST_TAG = "h-5 shrink-0 items-center rounded-3xl bg-primary/10 px-2 text-xs font-medium text-primary";
 
 // A disclosure closes only from its summary. The picker also closes on Escape,
-// handing focus back to its summary, and on a click outside it.
+// handing focus back to its summary, on a click outside it, and when focus
+// moves outside it. Focus moving to nothing is left to the click: Safari does
+// not focus a clicked link, so closing then would swallow the click.
 const PICKER_SCRIPT =
-  "(function(){var d=document.getElementById('docs-versions');document.addEventListener('keydown',function(e){if(e.key==='Escape'&&d.open){d.open=false;d.querySelector('summary').focus();}});document.addEventListener('click',function(e){if(d.open&&!d.contains(e.target)){d.open=false;}});})();";
+  "(function(){var d=document.getElementById('docs-versions');document.addEventListener('keydown',function(e){if(e.key==='Escape'&&d.open){d.open=false;d.querySelector('summary').focus();}});document.addEventListener('click',function(e){if(d.open&&!d.contains(e.target)){d.open=false;}});d.addEventListener('focusout',function(e){if(d.open&&e.relatedTarget&&!d.contains(e.relatedTarget)){d.open=false;}});})();";
 
 const HTML_ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 
