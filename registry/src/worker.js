@@ -104,7 +104,7 @@ async function docs(type, wanted, page, bucket) {
   const pages = await listDocs(bucket, `${prefix}/${version}/docs/`);
   const body = marked.parse(stripFrontMatter(await object.text()));
   const versions = await Promise.all(
-    pickerOrder(releases.map((r) => r.version)).map(async (v) => {
+    releases.map((r) => r.version).reverse().map(async (v) => {
       const has = v === version || page === "index" || (await bucket.head(`${prefix}/${v}/docs/${page}.md`));
       return { version: v, href: docsHref(type, v, has ? page : "index") };
     }),
@@ -132,14 +132,6 @@ function docsGroups(type, pages) {
   return [...groups]
     .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
     .map(([folder, links]) => ({ title: DOCS_GROUPS[folder] ?? folder, links }));
-}
-
-// The version picker's order: newest MAJOR.MINOR line first, and in each line
-// its final releases before its release candidates, each newest first.
-function pickerOrder(versions) {
-  const line = (v) => `${v.split(".").slice(0, 2).join(".")}.0`;
-  const rc = (v) => Number(v.includes("-"));
-  return [...versions].sort((a, b) => compareVersions(line(b), line(a)) || rc(a) - rc(b) || compareVersions(b, a));
 }
 
 function docsHref(type, version, page) {

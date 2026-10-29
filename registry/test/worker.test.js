@@ -286,7 +286,7 @@ function versionItems(html) {
   }));
 }
 
-test("the version picker lists every released version, newest line first, finals before release candidates", async () => {
+test("the version picker lists every released version, newest first, a release candidate below its final", async () => {
   const objs = {};
   for (const v of ["0.5.0", "0.6.0", "0.6.1-rc.1", "0.6.1", "0.6.2-rc.1", "0.6.2-rc.2", "0.7.0-rc.1"]) {
     objs[`${p}/${v}/release.json`] = release(v);
@@ -296,7 +296,7 @@ test("the version picker lists every released version, newest line first, finals
   const html = await (await get("/uru/0.6.0/docs", objs)).text();
   assert.deepEqual(
     versionItems(html).map((i) => i.version),
-    ["0.7.0-rc.1", "0.6.1", "0.6.0", "0.6.2-rc.2", "0.6.2-rc.1", "0.6.1-rc.1", "0.5.0"],
+    ["0.7.0-rc.1", "0.6.2-rc.2", "0.6.2-rc.1", "0.6.1", "0.6.1-rc.1", "0.6.0", "0.5.0"],
   );
 });
 
