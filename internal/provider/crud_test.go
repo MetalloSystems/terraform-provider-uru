@@ -631,3 +631,20 @@ func TestBodyPairsKeyedElementsByKey(t *testing.T) {
 		t.Fatalf("disks = %#v, want disk b with its own id", b["disks"])
 	}
 }
+
+func TestUpdateKeepsItsWarningsWhenTheReadBackFails(t *testing.T) {
+	k := thingKind(t)
+	f := newFakeThings()
+	c := f.serve(t)
+	state, _, err := k.create(t.Context(), c, createPlan(k))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.async, f.warning, f.empty = true, "applies at restart", "/things/th-1"
+	plan := thingValue(k, map[string]tftypes.Value{"id": str("th-1"), "name": str("box"), "size": num(9), "zone": str("eu"),
+		"token": str("t0k"), "state": unknownStr(), "label": str("blue"), "tags": get(t, state, "tags")})
+	_, warnings, err := k.update(t.Context(), c, "th-1", plan, state)
+	if err == nil || !slices.Equal(warnings, []string{"applies at restart"}) {
+		t.Fatalf("warnings %q, err %v", warnings, err)
+	}
+}
