@@ -1,0 +1,16 @@
+{
+  "name": "uru-registry",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "marked": "18.1.1"
+  },
+  "devDependencies": {
+    "wrangler": "4.151.0"
+  }
+}

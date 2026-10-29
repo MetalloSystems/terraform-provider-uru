@@ -1,0 +1,43 @@
+# Tests and deploys the registry Worker (registry/) to registry.metallo.systems
+# when it changes on main. Without the Cloudflare secrets the deploy fails.
+#
+#   secrets  CLOUDFLARE_API_TOKEN   the registry's token, shared with release.yml:
+#                                     Workers Scripts Write on the account
+#                                     Workers R2 Storage Bucket Item Write on the
+#                                       bucket uru-registry, for release.yml's uploads
+#                                     for the Custom Domain registry.metallo.systems,
+#                                       Workers Routes Edit and DNS Edit on the
+#                                       metallo.systems zone, as uru's storybook.yml
+#                                       records for its own Custom Domain. Cloudflare's
+#                                       docs do not list what a Custom Domain needs
+#            CLOUDFLARE_ACCOUNT_ID  org-level
+name: registry
+
+on:
+  push:
+    branches: [main]
+    paths: ["registry/**", ".github/workflows/registry.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: registry
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Deploy
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set: the registry cannot be deployed" >&2
+            exit 1
+          fi
+          scripts/registry-deploy.sh

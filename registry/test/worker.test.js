@@ -1,0 +1,191 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import worker, { compareVersions } from "../src/worker.js";
+
+// A fake of the R2 bucket binding: get and list, as the Worker uses them.
+function bucket(objects) {
+  return {
+    async get(key) {
+      if (!(key in objects)) return null;
+      const body = objects[key];
+      return {
+        body: new Response(body).body,
+        async text() {
+          return body;
+        },
+        async json() {
+          return JSON.parse(body);
+        },
+        writeHttpMetadata(headers) {
+          if (key.endsWith(".zip")) headers.set("content-type", "application/zip");
+        },
+      };
+    },
+    async list({ prefix, delimiter, cursor }) {
+      const keys = Object.keys(objects).filter((k) => k.startsWith(prefix)).sort();
+      const prefixes = new Set();
+      const listed = [];
+      for (const k of keys) {
+        const rest = k.slice(prefix.length);
+        const cut = delimiter ? rest.indexOf(delimiter) : -1;
+        if (cut >= 0) prefixes.add(prefix + rest.slice(0, cut + 1));
+        else listed.push({ key: k });
+      }
+      // Two pages when there is more than one entry, so the Worker has to
+      // follow the cursor.
+      const all = [...prefixes];
+      if (cursor) return { delimitedPrefixes: all.slice(1), objects: listed.slice(1), truncated: false };
+      if (all.length > 1 || listed.length > 1) {
+        return { delimitedPrefixes: all.slice(0, 1), objects: listed.slice(0, 1), truncated: true, cursor: "next" };
+      }
+      return { delimitedPrefixes: all, objects: listed, truncated: false };
+    },
+  };
+}
+
+function release(version, platforms = [["linux", "amd64"], ["darwin", "arm64"]]) {
+  return JSON.stringify({
+    version,
+    protocols: ["6.0"],
+    platforms: platforms.map(([os, arch]) => ({
+      os,
+      arch,
+      filename: `terraform-provider-uru_${version}_${os}_${arch}.zip`,
+      shasum: `sum-${os}-${arch}`,
+    })),
+    shasums: `terraform-provider-uru_${version}_SHA256SUMS`,
+    shasums_signature: `terraform-provider-uru_${version}_SHA256SUMS.sig`,
+    signing_keys: { gpg_public_keys: [{ key_id: "ABCDEF0123456789", ascii_armor: "-----BEGIN PGP PUBLIC KEY BLOCK-----" }] },
+  });
+}
+
+const p = "providers/metallo/uru";
+const objects = {
+  [`${p}/0.5.0/release.json`]: release("0.5.0", [["linux", "amd64"]]),
+  [`${p}/0.6.0-rc.1/release.json`]: release("0.6.0-rc.1"),
+  [`${p}/0.6.0/release.json`]: release("0.6.0"),
+  [`${p}/0.6.0/terraform-provider-uru_0.6.0_linux_amd64.zip`]: "zip bytes",
+  [`${p}/0.6.0/docs/index.md`]: "---\npage_title: uru\n---\n\n# uru Provider\n\nSigns in.",
+  [`${p}/0.6.0/docs/data-sources/version.md`]: "# uru_version\n\nThe version.",
+  [`${p}/0.7.0-rc.1/release.json`]: release("0.7.0-rc.1"),
+  [`${p}/0.7.0-rc.1/docs/index.md`]: "# uru Provider rc",
+  // A version whose files are uploaded but whose release.json is not yet.
+  [`${p}/0.8.0/terraform-provider-uru_0.8.0_linux_amd64.zip`]: "partial",
+};
+
+async function get(path, objs = objects) {
+  return worker.fetch(new Request(`https://registry.metallo.systems${path}`), { REGISTRY: bucket(objs) });
+}
+
+test("service discovery names the providers API", async () => {
+  const res = await get("/.well-known/terraform.json");
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { "providers.v1": "/v1/providers/" });
+});
+
+test("versions lists every release that has its release.json, in version order, with its platforms", async () => {
+  const res = await get("/v1/providers/metallo/uru/versions");
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type"), /^application\/json/);
+  const body = await res.json();
+  assert.deepEqual(
+    body.versions.map((v) => v.version),
+    ["0.5.0", "0.6.0-rc.1", "0.6.0", "0.7.0-rc.1"],
+  );
+  assert.deepEqual(body.versions[0], { version: "0.5.0", protocols: ["6.0"], platforms: [{ os: "linux", arch: "amd64" }] });
+});
+
+test("versions of an unknown provider is 404", async () => {
+  const res = await get("/v1/providers/metallo/nope/versions");
+  assert.equal(res.status, 404);
+  assert.deepEqual(await res.json(), { errors: ["Not Found"] });
+});
+
+test("download answers one platform of one version with absolute URLs and the signing key", async () => {
+  const res = await get("/v1/providers/metallo/uru/0.6.0/download/linux/amd64");
+  assert.equal(res.status, 200);
+  const files = "https://registry.metallo.systems/v1/providers/metallo/uru/0.6.0/files/";
+  assert.deepEqual(await res.json(), {
+    protocols: ["6.0"],
+    os: "linux",
+    arch: "amd64",
+    filename: "terraform-provider-uru_0.6.0_linux_amd64.zip",
+    download_url: `${files}terraform-provider-uru_0.6.0_linux_amd64.zip`,
+    shasums_url: `${files}terraform-provider-uru_0.6.0_SHA256SUMS`,
+    shasums_signature_url: `${files}terraform-provider-uru_0.6.0_SHA256SUMS.sig`,
+    shasum: "sum-linux-amd64",
+    signing_keys: { gpg_public_keys: [{ key_id: "ABCDEF0123456789", ascii_armor: "-----BEGIN PGP PUBLIC KEY BLOCK-----" }] },
+  });
+});
+
+test("download of a platform the version lacks is 404", async () => {
+  assert.equal((await get("/v1/providers/metallo/uru/0.5.0/download/darwin/arm64")).status, 404);
+});
+
+test("download of a version without its release.json is 404", async () => {
+  assert.equal((await get("/v1/providers/metallo/uru/0.8.0/download/linux/amd64")).status, 404);
+});
+
+test("files are served from the bucket with their metadata", async () => {
+  const res = await get("/v1/providers/metallo/uru/0.6.0/files/terraform-provider-uru_0.6.0_linux_amd64.zip");
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "application/zip");
+  assert.equal(await res.text(), "zip bytes");
+});
+
+test("a missing file is 404", async () => {
+  assert.equal((await get("/v1/providers/metallo/uru/0.6.0/files/nope.zip")).status, 404);
+});
+
+test("a file path never reaches outside its version", async () => {
+  const res = await get("/v1/providers/metallo/uru/0.6.0/files/..%2F0.5.0%2Frelease.json");
+  assert.equal(res.status, 404);
+});
+
+test("latest docs are the newest final release's, rendered with links to every page", async () => {
+  const res = await get("/uru/latest/docs");
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type"), /^text\/html/);
+  const html = await res.text();
+  assert.match(html, /<h1[^>]*>uru Provider<\/h1>/);
+  assert.match(html, /<p>Signs in.<\/p>/);
+  assert.doesNotMatch(html, /page_title/);
+  assert.match(html, /<a href="\/uru\/0.6.0\/docs\/data-sources\/version">data-sources\/version<\/a>/);
+  assert.match(html, /<title>uru 0.6.0<\/title>/);
+});
+
+test("docs of one page of one version", async () => {
+  const html = await (await get("/uru/0.6.0/docs/data-sources/version")).text();
+  assert.match(html, /<h1[^>]*>uru_version<\/h1>/);
+});
+
+test("latest docs fall back to the newest release candidate when no final exists", async () => {
+  const only = { [`${p}/0.7.0-rc.1/release.json`]: release("0.7.0-rc.1"), [`${p}/0.7.0-rc.1/docs/index.md`]: "# rc docs" };
+  const html = await (await get("/uru/latest/docs", only)).text();
+  assert.match(html, /rc docs/);
+});
+
+test("docs of an unknown page or provider are 404", async () => {
+  assert.equal((await get("/uru/0.6.0/docs/resources/nope")).status, 404);
+  assert.equal((await get("/nope/latest/docs")).status, 404);
+});
+
+test("anything else is 404, and only GET and HEAD are served", async () => {
+  assert.equal((await get("/")).status, 404);
+  const res = await worker.fetch(new Request("https://registry.metallo.systems/.well-known/terraform.json", { method: "POST" }), {
+    REGISTRY: bucket(objects),
+  });
+  assert.equal(res.status, 405);
+});
+
+test("versions sort by number, a release candidate below its final", () => {
+  const sorted = ["0.10.0", "0.6.0", "0.6.0-rc.10", "0.6.0-rc.2", "1.0.0-rc.1", "0.9.1"].sort(compareVersions);
+  assert.deepEqual(sorted, ["0.6.0-rc.2", "0.6.0-rc.10", "0.6.0", "0.9.1", "0.10.0", "1.0.0-rc.1"]);
+});
+
+test("a malformed escape in the path is 404, not an error", async () => {
+  const res = await get("/v1/providers/%E0/uru/versions");
+  assert.equal(res.status, 404);
+  assert.deepEqual(await res.json(), { errors: ["Not Found"] });
+});

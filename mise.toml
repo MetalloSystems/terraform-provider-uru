@@ -1,0 +1,4 @@
+[tools]
+go = "1.26.6"
+terraform = "1.17.0"
+opentofu = "1.13.2"

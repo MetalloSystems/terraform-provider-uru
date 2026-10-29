@@ -1,0 +1,69 @@
+# Sourced by the other scripts. Every image is an exact tag plus its digest, so
+# a tag moved upstream cannot change a build. The Go and Terraform versions are
+# the ones mise.toml pins for local work: keep the two in step (validate.sh
+# checks Go).
+go_version=1.26.6
+golang_image=golang:1.26.6-trixie@sha256:b75d466dd608587fd66cca705a307ba65b889827d06ad61d6a75f0482b51b7c7
+# Zips the release archives.
+python_image=python:3.15.1-slim@sha256:533b0b2f9b5d46fd097091cf826f27902f1d6c3bca714b6dc74551356aa97a51
+# Writes the changelog of a release from two specs.
+oasdiff_image=tufin/oasdiff:v1.33.0@sha256:6263a96dd2ef0726c54e21fea9b8e1607eac4841add0079324b424c1f52b819c
+# Runs the registry Worker's tests and wrangler.
+node_image=node:24.11.1-trixie-slim@sha256:4623e8ac1eb5f35b0a91b85424283c1b97a416a77375dfa6a2e9bfb0b2c351c9
+# The Terraform the tests and tfplugindocs download and verify.
+terraform_version=1.17.0
+# The clients scripts/test-registry.sh installs the provider with.
+terraform_image=hashicorp/terraform:1.17.0@sha256:4d1b496a256f2989bccdb04b9104a4ede97234b10fba90259e173e905ec4fb58
+tofu_image=ghcr.io/opentofu/opentofu:1.13.2@sha256:25bdfbe87000b8a88d44c7ef0cca53381da95f6203f7aed1e8cf5b81ecbe18eb
+
+# The platforms each release is built for, as GOOS_GOARCH.
+platforms="darwin_amd64 darwin_arm64 linux_amd64 linux_arm64 windows_amd64 windows_arm64"
+
+# A provider version is a Uru release version: MAJOR.MINOR.PATCH, or a release
+# candidate MAJOR.MINOR.PATCH-rc.N.
+check_version() {
+	printf '%s\n' "$1" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$' || {
+		echo "version must be MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-rc.N, got: $1" >&2
+		exit 2
+	}
+}
+
+# The containers run as the caller with HOME=/tmp, as a CI runner service may
+# export no HOME.
+run() {
+	docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp "$@"
+}
+
+# Runs a command with Go in the pinned image, on the tree at $src (default the
+# repository) mounted at /repo. go_env adds docker arguments, such as -e GOOS=linux.
+# The module and build caches stay in .cache/, which go ./... skips for its dot.
+run_go() {
+	mkdir -p "$root/.cache/go"
+	# shellcheck disable=SC2086 # go_env is meant to split
+	run -v "${src:-$root}:/repo" -v "$root/.cache/go:/cache" -w /repo \
+		-e GOCACHE=/cache/build -e GOMODCACHE=/cache/mod -e "GOFLAGS=-buildvcs=false -modcacherw" \
+		-e TF_ACC_TERRAFORM_VERSION="$terraform_version" ${go_env:-} \
+		"$golang_image" "$@"
+}
+
+# Runs a command with Node in the pinned image, in a copy of registry/ with its
+# locked dependencies installed. A copy, so the install never replaces the
+# node_modules a host `npm ci` made for its own platform. registry/ itself is
+# at /registry.
+run_node() {
+	# shellcheck disable=SC2086 # node_env is meant to split
+	run -v "$root/registry:/registry" ${node_env:-} "$node_image" sh -c '
+		mkdir /tmp/registry &&
+		(cd /registry && tar --exclude=./node_modules --exclude=./.wrangler -cf - .) | tar -xf - -C /tmp/registry &&
+		cd /tmp/registry && npm ci --no-audit --no-fund --silent && "$@"' sh "$@"
+}
+
+# The fingerprint of the one secret key in GNUPGHOME, the release signing key.
+signing_fingerprint() {
+	fprs=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "sec" { want = 1; next } want && $1 == "fpr" { print $10; want = 0 }')
+	[ "$(printf '%s\n' "$fprs" | grep -c .)" = 1 ] || {
+		echo "GNUPGHOME must hold exactly one secret key, the release signing key: found $(printf '%s\n' "$fprs" | grep -c .)" >&2
+		exit 1
+	}
+	printf '%s\n' "$fprs"
+}
