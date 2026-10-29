@@ -169,6 +169,8 @@ docs=$(fetch http://registry:8787/uru/latest/docs) || fail "the docs page failed
 printf '%s\n' "$docs" | grep -q "<h1>Uru Provider</h1>" || fail "the docs page lacks the provider's heading"
 printf '%s\n' "$docs" | grep -q "/uru/$version/docs/data-sources/version" || fail "the docs page lacks the data source's link"
 printf '%s\n' "$docs" | grep -q 'href="/assets/docs.css"' || fail "the docs page lacks its stylesheet"
-fetch http://registry:8787/assets/docs.css | grep -q -- "--background" || fail "the Worker does not serve the docs stylesheet"
+css=$(fetch http://registry:8787/assets/docs.css) || fail "the Worker does not serve the docs stylesheet"
+printf '%s\n' "$css" | grep -q -- "--background" || fail "the docs stylesheet lacks the design system's tokens"
+printf '%s\n' "$css" | grep -Fq "url(./files/inter-latin-wght-normal.woff2)" || fail "the docs stylesheet does not load the font from ./files/"
 fetch http://registry:8787/assets/files/inter-latin-wght-normal.woff2 >/dev/null || fail "the Worker does not serve the docs font"
 echo REGISTRY_INSTALL_OK

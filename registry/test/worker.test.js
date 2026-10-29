@@ -248,3 +248,24 @@ test("a malformed escape in the path is 404, not an error", async () => {
   assert.equal(res.status, 404);
   assert.deepEqual(await res.json(), { errors: ["Not Found"] });
 });
+
+test("the theme follows the design system's runtime: dark unless uru-theme says light", async () => {
+  const html = await (await get("/uru/0.6.0/docs")).text();
+  const head = html.match(/<head>([\s\S]*?)<\/head>/)[1];
+  assert.match(head, /localStorage\.getItem\('uru-theme'\) !== 'light'/);
+  assert.match(head, /classList\.add\('dark'\)/);
+  assert.doesNotMatch(html, /matchMedia/);
+});
+
+test("the phone menu toggle shows its focus, is no tab stop at desktop width, and opens the page list", async () => {
+  const html = await (await get("/uru/0.6.0/docs")).text();
+  const toggle = html.match(/<input type="checkbox" id="docs-nav" class="([^"]*)">\s*<label for="docs-nav" class="([^"]*)"/);
+  assert.ok(toggle, "the checkbox sits directly before its label");
+  assert.ok(toggle[1].split(" ").includes("md:hidden"));
+  assert.ok(toggle[2].split(" ").includes("peer-focus-visible:ring-2"));
+  assert.ok(toggle[2].split(" ").includes("peer-focus-visible:ring-ring"));
+  assert.match(html, /<body class="[^"]*\bgroup\b/);
+  const nav = html.match(/<nav aria-label="Pages" class="([^"]*)"/)[1].split(" ");
+  assert.ok(nav.includes("group-has-[#docs-nav:checked]:block"));
+  assert.ok(!nav.some((c) => c.startsWith("peer-checked")));
+});

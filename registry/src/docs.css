@@ -1,5 +1,3 @@
-/* The docs pages' stylesheet: the design system's tokens and base styles, and
-   the Tailwind classes worker.js uses. npm run build compiles it to dist/. */
 @import "tailwindcss" source(none);
 @import "@metallosystems/design/theme.css";
 

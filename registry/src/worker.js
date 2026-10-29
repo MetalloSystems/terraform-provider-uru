@@ -159,18 +159,18 @@ function docsPage({ type, version, newest, page, pages, body }) {
 <link rel="stylesheet" href="${STYLESHEET}">
 <link rel="icon" href="${FAVICON}" type="image/svg+xml">
 </head>
-<body class="min-h-svh antialiased">
+<body class="group min-h-svh antialiased">
 <header class="sticky top-0 z-10 border-b bg-card">
 <div class="mx-auto flex h-14 max-w-7xl items-center gap-3 px-4">
-<label for="docs-nav" class="-ml-2 flex size-9 cursor-pointer items-center justify-center rounded-md hover:bg-muted md:hidden">${MENU_ICON}<span class="sr-only">Pages</span></label>
+<input type="checkbox" id="docs-nav" class="peer sr-only md:hidden">
+<label for="docs-nav" class="-ml-2 flex size-9 cursor-pointer items-center justify-center rounded-md hover:bg-muted peer-focus-visible:ring-2 peer-focus-visible:ring-ring md:hidden">${MENU_ICON}<span class="sr-only">Pages</span></label>
 <a href="${latestHref}" class="font-semibold tracking-tight">Uru Terraform Provider</a>
 <span class="rounded-md border px-2 py-0.5 font-mono text-xs">${escapeHTML(version)}</span>
 ${status}
 </div>
 </header>
 <div class="mx-auto max-w-7xl md:grid md:grid-cols-[16rem_minmax(0,1fr)] md:gap-10 md:px-4">
-<input type="checkbox" id="docs-nav" class="peer sr-only">
-<nav aria-label="Pages" class="scroll-thin hidden border-b bg-card px-4 py-4 peer-checked:block md:sticky md:top-14 md:block md:h-[calc(100svh-3.5rem)] md:overflow-y-auto md:border-b-0 md:bg-transparent md:px-0 md:py-8">
+<nav aria-label="Pages" class="scroll-thin hidden border-b bg-card px-4 py-4 group-has-[#docs-nav:checked]:block md:sticky md:top-14 md:block md:h-[calc(100svh-3.5rem)] md:overflow-y-auto md:border-b-0 md:bg-transparent md:px-0 md:py-8">
 ${link({ page: "index", label: "Provider" })}
 ${groups}
 </nav>
@@ -187,10 +187,10 @@ ${groups}
 const STYLESHEET = "/assets/docs.css";
 const FAVICON = "/assets/favicon.svg";
 
-// The design system's dark theme hangs on a .dark class, so the page follows
-// the reader's system preference by setting it before the first paint.
+// The design system's theme pick, as its README has every app make it before
+// the first paint: dark unless the uru-theme key says light.
 const THEME_SCRIPT =
-  'const m=matchMedia("(prefers-color-scheme: dark)"),s=()=>document.documentElement.classList.toggle("dark",m.matches);s();m.addEventListener("change",s);';
+  "(function(){try{if(localStorage.getItem('uru-theme') !== 'light'){document.documentElement.classList.add('dark');}}catch(e){document.documentElement.classList.add('dark');}})();";
 
 // lucide's menu icon.
 const MENU_ICON =
