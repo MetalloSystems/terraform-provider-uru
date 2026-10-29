@@ -68,7 +68,7 @@ func TestNewSignsInAndVersionUsesTheToken(t *testing.T) {
 	srv := httptest.NewServer(fake)
 	defer srv.Close()
 
-	c, err := New(t.Context(), Config{Endpoint: srv.URL+"/", ClientID: "ci", ClientSecret: "s3cret"})
+	c, err := New(t.Context(), Config{Endpoint: srv.URL + "/", ClientID: "ci", ClientSecret: "s3cret"})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

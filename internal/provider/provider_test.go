@@ -22,8 +22,8 @@ func env(vars map[string]string) func(string) string {
 
 func TestResolveTakesAttributesOverEnvironment(t *testing.T) {
 	m := providerModel{
-		Endpoint:     types.StringValue("https://a.example"),
-		ClientID:     types.StringValue("id-a"),
+		Endpoint:      types.StringValue("https://a.example"),
+		ClientID:      types.StringValue("id-a"),
 		ClientSecret:  types.StringValue("secret-a"),
 		CACertificate: types.StringValue("ca-a"),
 	}

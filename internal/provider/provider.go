@@ -23,8 +23,8 @@ type uruProvider struct {
 }
 
 type providerModel struct {
-	Endpoint     types.String `tfsdk:"endpoint"`
-	ClientID     types.String `tfsdk:"client_id"`
+	Endpoint      types.String `tfsdk:"endpoint"`
+	ClientID      types.String `tfsdk:"client_id"`
 	ClientSecret  types.String `tfsdk:"client_secret"`
 	CACertificate types.String `tfsdk:"ca_certificate"`
 }
