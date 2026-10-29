@@ -526,3 +526,20 @@ func TestDeleteReportsARefusal(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestUpdateKeepsTheWarningsOfWhatRanBeforeAFailure(t *testing.T) {
+	k := thingKind(t)
+	f := newFakeThings()
+	c := f.serve(t)
+	state, _, err := k.create(t.Context(), c, createPlan(k))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.async, f.warning, f.refuseLabel = true, "applies at restart", "labels are locked"
+	plan := thingValue(k, map[string]tftypes.Value{"id": str("th-1"), "name": str("box"), "size": num(9), "zone": str("eu"),
+		"token": str("t0k"), "state": unknownStr(), "label": str("red"), "tags": get(t, state, "tags")})
+	_, warnings, err := k.update(t.Context(), c, "th-1", plan, state)
+	if err == nil || !slices.Equal(warnings, []string{"applies at restart"}) {
+		t.Fatalf("warnings %q, err %v", warnings, err)
+	}
+}

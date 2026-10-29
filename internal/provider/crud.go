@@ -256,8 +256,11 @@ func wait(ctx context.Context, c *uru.Client, task string) ([]string, error) {
 		return nil, nil
 	}
 	t, err := c.WaitTask(ctx, task)
-	if err != nil || t.Outcome != "warning" {
+	if err != nil {
 		return nil, err
+	}
+	if t.Outcome != "warning" {
+		return nil, nil
 	}
 	return []string{t.Message}, nil
 }

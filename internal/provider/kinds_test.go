@@ -136,10 +136,10 @@ func TestEveryDefinitionMatchesTheSpec(t *testing.T) {
 		if err != nil || read.Properties[d.idField] == nil {
 			t.Errorf("%s: the read has no %q: %v", d.name, d.idField, err)
 		}
-		if d.createRef == "" {
+		ref, err := s.Data("POST", d.collection, "202")
+		if err != nil && d.createRef == "" {
 			continue
 		}
-		ref, err := s.Data("POST", d.collection, "202")
 		if err != nil || ref.Properties[d.createRef] == nil || ref.Properties["task_id"] == nil {
 			t.Errorf("%s: an accepted create does not name %q and its task: %v", d.name, d.createRef, err)
 		}
