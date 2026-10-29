@@ -3,13 +3,16 @@
 package uru
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -19,8 +22,10 @@ import (
 
 // Client calls the API of one control plane as one service account.
 type Client struct {
-	endpoint string
-	http     *http.Client
+	endpoint    string
+	http        *http.Client
+	poll        time.Duration
+	taskTimeout time.Duration
 }
 
 // Version is what GET /api/v1/version reports.
@@ -42,6 +47,15 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("%s: %d: %s", e.Call, e.Status, e.Message)
 }
 
+// IsNotFound reports whether err is a 404 from the API.
+func IsNotFound(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound
+}
+
+// TaskTimeout bounds how long WaitTask waits for one task.
+const TaskTimeout = 30 * time.Minute
+
 // DefaultTimeout bounds each HTTP request when Config.Timeout is zero.
 const DefaultTimeout = 30 * time.Second
 
@@ -58,6 +72,10 @@ type Config struct {
 	// control-plane appliance serves HTTPS with a certificate of its own CA.
 	CACertificate string
 	Timeout       time.Duration
+	// TaskPoll is how often WaitTask asks after a task, every second when
+	// zero. TaskTimeout is how long it waits, TaskTimeout when zero.
+	TaskPoll    time.Duration
+	TaskTimeout time.Duration
 }
 
 // New signs in to the control plane and fails when the credentials are refused.
@@ -81,10 +99,21 @@ func New(ctx context.Context, cfg Config) (*Client, error) {
 		return nil, fmt.Errorf("sign in to %s as %s: %w", endpoint, cfg.ClientID, err)
 	}
 	return &Client{
-		endpoint: endpoint,
-		http:     &http.Client{Timeout: httpClient.Timeout, Transport: &oauth2.Transport{Source: source, Base: httpClient.Transport}},
+		endpoint:    endpoint,
+		http:        &http.Client{Timeout: httpClient.Timeout, Transport: &oauth2.Transport{Source: source, Base: httpClient.Transport}},
+		poll:        orDefault(cfg.TaskPoll, time.Second),
+		taskTimeout: taskTimeoutOf(cfg),
 	}, nil
 }
+
+func orDefault(d, def time.Duration) time.Duration {
+	if d == 0 {
+		return def
+	}
+	return d
+}
+
+func taskTimeoutOf(cfg Config) time.Duration { return orDefault(cfg.TaskTimeout, TaskTimeout) }
 
 func newHTTPClient(cfg Config) (*http.Client, error) {
 	timeout := cfg.Timeout
@@ -105,19 +134,38 @@ func newHTTPClient(cfg Config) (*http.Client, error) {
 // Version reads the control plane's release version.
 func (c *Client) Version(ctx context.Context) (Version, error) {
 	var v Version
-	err := c.get(ctx, "/api/v1/version", &v)
+	err := c.get(ctx, "/version", &v)
 	return v, err
 }
 
 func (c *Client) get(ctx context.Context, path string, data any) error {
-	call := "GET " + path
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.endpoint+path, nil)
+	res, err := c.Call(ctx, http.MethodGet, path, nil, nil)
 	if err != nil {
-		return fmt.Errorf("%s: %w", call, err)
+		return err
+	}
+	if err := json.Unmarshal(res.Data, data); err != nil {
+		return fmt.Errorf("decode GET /api/v1%s: %w", path, err)
+	}
+	return nil
+}
+
+// Result is a successful response: its status and the envelope's data.
+type Result struct {
+	Status int
+	Data   json.RawMessage
+}
+
+// Call sends one request to path, under /api/v1, with body as JSON or no body
+// when nil. A status of 300 or more is an *APIError.
+func (c *Client) Call(ctx context.Context, method, path string, query url.Values, body any) (Result, error) {
+	call := method + " /api/v1" + path
+	req, err := newRequest(ctx, call, c.endpoint+"/api/v1"+path, query, body)
+	if err != nil {
+		return Result{}, err
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("%s: %w", call, err)
+		return Result{}, fmt.Errorf("%s: %w", call, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -126,16 +174,37 @@ func (c *Client) get(ctx context.Context, path string, data any) error {
 		Error string          `json:"error"`
 	}
 	decodeErr := json.NewDecoder(resp.Body).Decode(&envelope)
-	if resp.StatusCode != http.StatusOK {
-		return &APIError{Call: call, Status: resp.StatusCode, Message: errorMessage(envelope.Error, resp.StatusCode)}
-	}
-	if decodeErr == nil {
-		decodeErr = json.Unmarshal(envelope.Data, data)
+	if resp.StatusCode >= http.StatusMultipleChoices {
+		return Result{}, &APIError{Call: call, Status: resp.StatusCode, Message: errorMessage(envelope.Error, resp.StatusCode)}
 	}
 	if decodeErr != nil {
-		return fmt.Errorf("decode %s: %w", call, decodeErr)
+		return Result{}, fmt.Errorf("decode %s: %w", call, decodeErr)
 	}
-	return nil
+	return Result{Status: resp.StatusCode, Data: envelope.Data}, nil
+}
+
+// newRequest builds call ("METHOD /api/v1/path") against target.
+func newRequest(ctx context.Context, call, target string, query url.Values, body any) (*http.Request, error) {
+	method, _, _ := strings.Cut(call, " ")
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
+	var reader io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, fmt.Errorf("encode %s: %w", call, err)
+		}
+		reader = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, reader)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", call, err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	return req, nil
 }
 
 func errorMessage(message string, status int) string {

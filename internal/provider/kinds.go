@@ -1,0 +1,158 @@
+package provider
+
+import (
+	"fmt"
+	"net/http"
+	"net/url"
+
+	"github.com/metallosystems/terraform-provider-uru/internal/apispec"
+	"github.com/metallosystems/terraform-provider-uru/internal/model"
+)
+
+// definition is the part of a resource the spec does not say: which
+// operations create, change, read and delete it, and where the API names one
+// field two ways. Everything else, every attribute included, comes from the
+// spec.
+type definition struct {
+	name        string
+	description string
+	collection  string
+	// idField is the read's field holding the id.
+	idField string
+	// createRef is the field of an accepted create's task reference that
+	// names the new resource.
+	createRef   string
+	deleteQuery url.Values
+	updates     []operation
+	readRenames map[string]string
+	sensitive   []string
+}
+
+// operation is a request that changes some of a resource's attributes. Its
+// path names the resource as {id}. A full operation replaces what it is sent
+// rather than changing it, so it is sent every field it carries.
+type operation struct {
+	method, path string
+	renames      map[string]string
+	full         bool
+}
+
+var definitions = []definition{
+	{
+		name:        "vm",
+		description: "A virtual machine. Creating, changing and deleting one waits for its task, and a failed task fails the apply.",
+		collection:  "/vms",
+		idField:     "uuid",
+		createRef:   "vm_id",
+		deleteQuery: url.Values{"delete_disks": {"true"}},
+		updates: []operation{
+			// A reconfigure replaces the VM's disks and NICs with the lists it is sent.
+			{method: http.MethodPatch, path: "/vms/{id}", full: true},
+			{method: http.MethodPatch, path: "/vms/{id}/name"},
+			{method: http.MethodPatch, path: "/vms/{id}/folder"},
+			{method: http.MethodPut, path: "/vms/{id}/ha", renames: map[string]string{"restart_priority": "ha_restart_priority"}},
+		},
+		readRenames: map[string]string{"nested_virt": "nested_virtualization"},
+	},
+	{
+		name:        "network",
+		description: "A virtual network: an overlay network, or a VLAN network on an uplink.",
+		collection:  "/networks",
+		idField:     "uuid",
+		updates:     []operation{{method: http.MethodPatch, path: "/networks/{id}"}},
+		readRenames: map[string]string{"dhcp_enabled": "enable_dhcp"},
+	},
+	{
+		name:        "router",
+		description: "A virtual router.",
+		collection:  "/routers",
+		idField:     "uuid",
+		updates:     []operation{{method: http.MethodPatch, path: "/routers/{id}/name"}},
+	},
+	{
+		name:        "security_group",
+		description: "A security group.",
+		collection:  "/security-groups",
+		idField:     "uuid",
+		updates:     []operation{{method: http.MethodPatch, path: "/security-groups/{id}"}},
+	},
+	{
+		name:        "datastore",
+		description: "A datastore. Creating and deleting one that is built on a node's disks waits for its task, and a failed task fails the apply.",
+		collection:  "/datastores",
+		idField:     "id",
+		createRef:   "datastore_id",
+		updates: []operation{
+			{method: http.MethodPatch, path: "/datastores/{id}"},
+			{method: http.MethodPatch, path: "/datastores/{id}/name"},
+			{method: http.MethodPatch, path: "/datastores/{id}/folder"},
+		},
+		sensitive: []string{"ceph_secret"},
+	},
+	{
+		name:        "folder",
+		description: "A folder of VMs or of datastores.",
+		collection:  "/folders",
+		idField:     "id",
+		updates: []operation{
+			{method: http.MethodPatch, path: "/folders/{id}"},
+			{method: http.MethodPatch, path: "/folders/{id}/parent"},
+		},
+	},
+}
+
+// kind is a definition with what the spec says about it.
+type kind struct {
+	def        definition
+	root       *model.Attr
+	createReq  model.Source
+	updateReqs []model.Source
+}
+
+func (k *kind) typeName() string { return "uru_" + k.def.name }
+
+func (k *kind) item() string { return k.def.collection + "/{id}" }
+
+func buildKinds(doc []byte, defs []definition) ([]*kind, error) {
+	s, err := apispec.Parse(doc)
+	if err != nil {
+		return nil, err
+	}
+	var out []*kind
+	for _, d := range defs {
+		k, err := buildKind(s, d)
+		if err != nil {
+			return nil, fmt.Errorf("uru_%s: %w", d.name, err)
+		}
+		out = append(out, k)
+	}
+	return out, nil
+}
+
+func buildKind(s *apispec.Spec, d definition) (*kind, error) {
+	k := &kind{def: d}
+	create, err := s.Request(http.MethodPost, d.collection)
+	if err != nil {
+		return nil, err
+	}
+	k.createReq = model.Source{Schema: create}
+	for _, op := range d.updates {
+		body, err := s.Request(op.method, op.path)
+		if err != nil {
+			return nil, err
+		}
+		k.updateReqs = append(k.updateReqs, model.Source{Schema: body, Renames: op.renames})
+	}
+	read, err := s.Data(http.MethodGet, k.item(), "200")
+	if err != nil {
+		return nil, err
+	}
+	sensitive := map[string]bool{}
+	for _, name := range d.sensitive {
+		sensitive[name] = true
+	}
+	k.root = model.Build(model.Resource{
+		ID: d.idField, Create: k.createReq, Updates: k.updateReqs, Read: read, ReadRenames: d.readRenames, Sensitive: sensitive,
+	})
+	return k, nil
+}
