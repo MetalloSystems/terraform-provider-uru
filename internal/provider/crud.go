@@ -183,7 +183,7 @@ func (k *kind) read(ctx context.Context, c *uru.Client, id string, prior tftypes
 		return none, false, nil
 	}
 	if err != nil {
-		return none, false, err
+		return tftypes.Value{}, false, err
 	}
 	v, err := fromData(k.root, res.Data, prior)
 	return v, err == nil, err
@@ -213,27 +213,25 @@ func (k *kind) delete(ctx context.Context, c *uru.Client, id string) error {
 // its name, which must match exactly one.
 func (k *kind) lookup(ctx context.Context, c *uru.Client, id, name string) (tftypes.Value, error) {
 	root := k.root.Readable()
-	none := tftypes.NewValue(root.TFType(), nil)
 	if id != "" {
 		res, err := c.Call(ctx, http.MethodGet, at(k.item(), id), nil, nil)
 		if err != nil {
-			return none, err
+			return tftypes.Value{}, err
 		}
-		return fromData(root, res.Data, none)
+		return fromData(root, res.Data, tftypes.NewValue(root.TFType(), nil))
 	}
 	res, err := c.Call(ctx, http.MethodGet, k.def.collection, nil, nil)
 	if err != nil {
-		return none, err
+		return tftypes.Value{}, err
 	}
 	var items []json.RawMessage
 	if err := json.Unmarshal(res.Data, &items); err != nil {
-		return none, fmt.Errorf("decode GET %s: %w", k.def.collection, err)
+		return tftypes.Value{}, fmt.Errorf("decode GET %s: %w", k.def.collection, err)
 	}
 	return k.named(root, items, name)
 }
 
 func (k *kind) named(root *model.Attr, items []json.RawMessage, name string) (tftypes.Value, error) {
-	none := tftypes.NewValue(root.TFType(), nil)
 	var matches []json.RawMessage
 	for _, item := range items {
 		var named struct {
@@ -245,11 +243,11 @@ func (k *kind) named(root *model.Attr, items []json.RawMessage, name string) (tf
 	}
 	switch len(matches) {
 	case 0:
-		return none, fmt.Errorf("no %s is named %q", k.typeName(), name)
+		return tftypes.Value{}, fmt.Errorf("no %s is named %q", k.typeName(), name)
 	case 1:
-		return fromData(root, matches[0], none)
+		return fromData(root, matches[0], tftypes.NewValue(root.TFType(), nil))
 	}
-	return none, fmt.Errorf("%d %s resources are named %q: give the id instead", len(matches), k.typeName(), name)
+	return tftypes.Value{}, fmt.Errorf("%d %s resources are named %q: give the id instead", len(matches), k.typeName(), name)
 }
 
 // wait waits for task, when there is one, and returns its warning.
@@ -265,9 +263,6 @@ func wait(ctx context.Context, c *uru.Client, task string) ([]string, error) {
 }
 
 func taskOf(res uru.Result) string {
-	if res.Status != http.StatusAccepted {
-		return ""
-	}
 	var ref struct {
 		TaskID string `json:"task_id"`
 	}

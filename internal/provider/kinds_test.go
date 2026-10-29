@@ -120,3 +120,37 @@ func TestBuildKindsNamesAnOperationTheSpecLacks(t *testing.T) {
 		t.Error("a spec that is not JSON must fail")
 	}
 }
+
+// Every definition names fields the spec must have: the id the read returns,
+// and the field of an accepted create's answer naming what it made.
+func TestEveryDefinitionMatchesTheSpec(t *testing.T) {
+	s, err := apispec.Parse(spec.OpenAPI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range definitions {
+		if d.description == "" || len(d.updates) == 0 {
+			t.Errorf("%s: description %q, %d updates", d.name, d.description, len(d.updates))
+		}
+		read, err := s.Data("GET", d.collection+"/{id}", "200")
+		if err != nil || read.Properties[d.idField] == nil {
+			t.Errorf("%s: the read has no %q: %v", d.name, d.idField, err)
+		}
+		if d.createRef == "" {
+			continue
+		}
+		ref, err := s.Data("POST", d.collection, "202")
+		if err != nil || ref.Properties[d.createRef] == nil || ref.Properties["task_id"] == nil {
+			t.Errorf("%s: an accepted create does not name %q and its task: %v", d.name, d.createRef, err)
+		}
+	}
+	ks := builtKinds(t)
+	if got := ks["vm"].def.deleteQuery.Get("delete_disks"); got != "true" {
+		t.Errorf("a VM is deleted with delete_disks=%q, want its disks deleted with it", got)
+	}
+	for name, n := range map[string]int{"vm": 4, "network": 1, "router": 1, "security_group": 1, "datastore": 3, "folder": 2} {
+		if got := len(ks[name].def.updates); got != n {
+			t.Errorf("%s has %d update operations, want %d", name, got, n)
+		}
+	}
+}

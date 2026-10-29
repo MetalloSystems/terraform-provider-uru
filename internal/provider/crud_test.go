@@ -34,8 +34,8 @@ func TestCreateSendsThePlanReadsBackAndAppliesWhatTheCreateCannotSet(t *testing.
 	c := f.serve(t)
 
 	state, warnings, err := k.create(t.Context(), c, createPlan(k))
-	if err != nil || len(warnings) != 0 {
-		t.Fatalf("create: %v %v", err, warnings)
+	if err != nil || len(warnings) != 0 || f.taskPolls != 0 {
+		t.Fatalf("create: %v %v, %d task polls for calls that ran no task", err, warnings, f.taskPolls)
 	}
 	if got, want := f.callLog(), []string{"POST /api/v1/things", "GET /api/v1/things/th-1", "GET /api/v1/things/th-1", "PUT /api/v1/things/th-1/label", "GET /api/v1/things/th-1"}; !slices.Equal(got, want) {
 		t.Fatalf("calls = %v, want %v", got, want)
@@ -510,6 +510,19 @@ func TestReadCreatedPassesOnTheReadError(t *testing.T) {
 	}
 	f.broken = "/things/th-1"
 	if _, err := k.readCreated(t.Context(), c, "th-1", createPlan(k)); err == nil || err.Error() != "GET /api/v1/things/th-1: 500: database is down" {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestDeleteReportsARefusal(t *testing.T) {
+	k := thingKind(t)
+	f := newFakeThings()
+	c := f.serve(t)
+	if _, _, err := k.create(t.Context(), c, createPlan(k)); err != nil {
+		t.Fatal(err)
+	}
+	f.broken = "/things/th-1"
+	if err := k.delete(t.Context(), c, "th-1"); err == nil || err.Error() != "DELETE /api/v1/things/th-1: 500: database is down" {
 		t.Fatalf("err = %v", err)
 	}
 }

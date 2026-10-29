@@ -94,11 +94,12 @@ type fakeThings struct {
 	vanish   bool
 	refuse   string
 	noID     bool
-	// broken answers GET of that path with 500, garbled with data that is
+	// broken answers that path with 500, garbled a GET with data that is
 	// not what the spec says.
 	broken, garbled string
 	// empty answers GET of that path with no data, refuseLabel every label.
 	empty, refuseLabel string
+	taskPolls          int
 	// pending is how many reads a new thing answers with state pending.
 	pending int
 	calls   []string
@@ -141,7 +142,9 @@ func (f *fakeThings) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var body map[string]any
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	if !strings.HasPrefix(r.URL.Path, "/api/v1/tasks/") {
+	if strings.HasPrefix(r.URL.Path, "/api/v1/tasks") {
+		f.taskPolls++
+	} else {
 		f.calls = append(f.calls, call)
 		f.bodies = append(f.bodies, body)
 	}
@@ -158,7 +161,7 @@ func (f *fakeThings) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"error":"` + f.refuseLabel + `"}`))
 		return
 	}
-	if r.Method == http.MethodGet && r.URL.Path == "/api/v1"+f.broken {
+	if r.URL.Path == "/api/v1"+f.broken {
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write([]byte(`{"error":"database is down"}`))
 		return

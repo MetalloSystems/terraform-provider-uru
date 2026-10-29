@@ -46,13 +46,10 @@ func (r *kindResource) Create(ctx context.Context, req resource.CreateRequest, r
 }
 
 func (r *kindResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
-	state, found, err := r.k.read(ctx, r.client, stringOf(req.State.Raw, "id"), req.State.Raw)
+	// A resource that is gone reads as null, which removes it from the state.
+	state, _, err := r.k.read(ctx, r.client, stringOf(req.State.Raw, "id"), req.State.Raw)
 	r.report(&resp.Diagnostics, "read", nil, err)
-	switch {
-	case err != nil:
-	case !found:
-		resp.State.RemoveResource(ctx)
-	default:
+	if err == nil {
 		resp.State.Raw = state
 	}
 }

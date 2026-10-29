@@ -237,3 +237,27 @@ func TestNestedObjectsKeepNoComputedIDAndLookUpByNothing(t *testing.T) {
 		t.Fatalf("networks description = %q", networks.GetDescription())
 	}
 }
+
+func TestEveryTypeCarriesDescriptionSensitiveAndFlags(t *testing.T) {
+	str := &model.Attr{Type: "string"}
+	obj := &model.Attr{Type: "object", Attrs: []*model.Attr{{Name: "x", Type: "string", Read: true, Write: true}}}
+	var children []*model.Attr
+	for name, a := range map[string]model.Attr{
+		"s": {Type: "string"}, "i": {Type: "integer"}, "f": {Type: "number"}, "b": {Type: "boolean"},
+		"l": {Type: "list", Elem: str}, "n": {Type: "list", Elem: obj}, "o": {Type: "object", Attrs: obj.Attrs},
+	} {
+		a.Name, a.Description, a.Sensitive, a.Write, a.Read, a.Required = name, "D "+name, true, true, true, true
+		children = append(children, &a)
+	}
+	root := &model.Attr{Type: "object", Attrs: children}
+	for name, a := range resourceAttributes(root, true) {
+		if a.GetDescription() != "D "+name || !a.IsSensitive() || !a.IsRequired() || a.IsOptional() || a.IsComputed() {
+			t.Errorf("resource %s: %q sensitive %v required %v optional %v computed %v", name, a.GetDescription(), a.IsSensitive(), a.IsRequired(), a.IsOptional(), a.IsComputed())
+		}
+	}
+	for name, a := range dataSourceAttributes(root, false) {
+		if a.GetDescription() != "D "+name || !a.IsSensitive() || !a.IsComputed() || a.IsOptional() {
+			t.Errorf("data source %s: %q sensitive %v computed %v optional %v", name, a.GetDescription(), a.IsSensitive(), a.IsComputed(), a.IsOptional())
+		}
+	}
+}
