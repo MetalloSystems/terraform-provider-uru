@@ -2,6 +2,8 @@ package provider
 
 import (
 	"errors"
+
+	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	"slices"
 	"testing"
 
@@ -151,6 +153,26 @@ func TestEveryDefinitionMatchesTheSpec(t *testing.T) {
 	for name, n := range map[string]int{"vm": 4, "network": 1, "router": 1, "security_group": 1, "datastore": 3, "folder": 2} {
 		if got := len(ks[name].def.updates); got != n {
 			t.Errorf("%s has %d update operations, want %d", name, got, n)
+		}
+	}
+}
+
+func TestReplacesOnlyAWriteOnlyCreateFieldTheStateHeld(t *testing.T) {
+	k := thingKind(t)
+	v := func(set map[string]tftypes.Value) tftypes.Value { return thingValue(k, set) }
+	for name, tc := range map[string]struct {
+		plan, state tftypes.Value
+		want        string
+	}{
+		"token changed":         {v(map[string]tftypes.Value{"token": str("b")}), v(map[string]tftypes.Value{"token": str("a")}), "token"},
+		"token kept":            {v(map[string]tftypes.Value{"token": str("a")}), v(map[string]tftypes.Value{"token": str("a")}), ""},
+		"token after an import": {v(map[string]tftypes.Value{"token": str("b")}), v(nil), ""},
+		"zone, read back":       {v(map[string]tftypes.Value{"zone": str("us")}), v(map[string]tftypes.Value{"zone": str("eu")}), ""},
+		"note, updatable":       {v(map[string]tftypes.Value{"note": str("b")}), v(map[string]tftypes.Value{"note": str("a")}), ""},
+	} {
+		got := k.replaces(tc.plan, tc.state)
+		if (tc.want == "" && len(got) != 0) || (tc.want != "" && (len(got) != 1 || got[0].String() != tc.want)) {
+			t.Errorf("%s: replaces = %v, want %q", name, got, tc.want)
 		}
 	}
 }

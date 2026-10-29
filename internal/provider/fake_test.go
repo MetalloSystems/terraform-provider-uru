@@ -40,7 +40,7 @@ const thingSpec = `{
     "createThing": {"type": "object", "required": ["name"], "properties": {
       "name": {"type": "string", "description": "The thing's name."}, "size": {"type": "integer"}, "zone": {"type": "string"}, "token": {"type": "string"}
     }},
-    "resizeThing": {"type": "object", "required": ["size"], "properties": {"size": {"type": "integer"}, "tags": {"type": "array", "items": {"type": "string"}}}},
+    "resizeThing": {"type": "object", "required": ["size"], "properties": {"size": {"type": "integer"}, "tags": {"type": "array", "items": {"type": "string"}}, "note": {"type": "string"}}},
     "renameThing": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}}},
     "labelThing": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string"}}},
     "ThingEnvelope": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/Thing"}}},
