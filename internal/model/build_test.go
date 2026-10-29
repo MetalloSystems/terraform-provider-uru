@@ -203,11 +203,11 @@ func TestBuildMarksAFieldDeprecatedWhereverTheSpecDoes(t *testing.T) {
 			"config": object(map[string]*apispec.Schema{"w": deprecated(str("")), "kept": str("")}),
 		})},
 		Updates: []Source{
-			{Schema: object(map[string]*apispec.Schema{"kept": str("")})},
+			{Schema: object(map[string]*apispec.Schema{"kept": str(""), "a": str("")})},
 			{Schema: object(map[string]*apispec.Schema{"b": deprecated(str(""))})},
 		},
 		Read: object(map[string]*apispec.Schema{
-			"c": deprecated(str("")), "kept": str(""),
+			"a": str(""), "c": deprecated(str("")), "kept": str(""),
 			"config": object(map[string]*apispec.Schema{"r": deprecated(str("")), "kept": str("")}),
 		}),
 	}
