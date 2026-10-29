@@ -97,7 +97,7 @@ func newHTTPClient(cfg Config) (*http.Client, error) {
 		if !roots.AppendCertsFromPEM([]byte(cfg.CACertificate)) {
 			return nil, ErrNoCACertificate
 		}
-		transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+		transport.TLSClientConfig = &tls.Config{RootCAs: roots}
 	}
 	return &http.Client{Timeout: timeout, Transport: transport}, nil
 }
