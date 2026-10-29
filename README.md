@@ -23,7 +23,7 @@ terraform {
 }
 ```
 
-Replace `X.Y.Z` with a version from this repository's releases, then run `terraform init` (or `tofu init`). Terraform downloads the provider and checks its signature before it installs it.
+Replace `X.Y.Z` with a version from this repository's releases, then run `terraform init` (or `tofu init`). Terraform downloads the provider and checks its signature before it installs it. Releases are signed with the RSA key `ECB3ED58D882A08BF7732F3471BFBE81E7C5043B`, so `init` reports key ID `71BFBE81E7C5043B`.
 
 ## Create a service account
 
@@ -67,9 +67,11 @@ On each Uru release, Uru pushes its API spec to this repository (`spec/openapi.j
 
 A failed step is rerun with the workflow's "Run workflow" button: a version that is tagged only gets what it lacks.
 
+The signing key must be RSA or DSA: the Terraform Registry refuses ECC keys. The release workflow takes it from the `GPG_PRIVATE_KEY` and `GPG_PASSPHRASE` secrets.
+
 ## The registry at registry.metallo.systems
 
-`registry/` is a Cloudflare Worker over an R2 bucket. It serves Terraform's provider registry protocol, which OpenTofu speaks too, and each release's docs at `/uru/<version>/docs` (`latest` for the newest release). The release workflow fills the bucket, and the `registry` workflow deploys the Worker when `registry/` changes on `main`.
+`registry/` is a Cloudflare Worker over an R2 bucket. It serves Terraform's provider registry protocol, which OpenTofu speaks too, and each release's docs at `/uru/<version>/docs` (`latest` for the newest release). The release workflow fills the bucket, and the `registry` workflow deploys the Worker when `registry/` changes on `main`. Both use the `CLOUDFLARE_API_TOKEN` secret, whose permissions `.github/workflows/registry.yml` lists, and the org's `CLOUDFLARE_ACCOUNT_ID` secret. Without them a release skips the registry and the deploy is skipped, each with a warning.
 
 ## Publishing to the public registries
 

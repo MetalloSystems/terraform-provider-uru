@@ -8,9 +8,10 @@
 #
 #   scripts/test-registry.sh
 #
-# The key lives in a GNUPGHOME of this run's own, has no passphrase and is
-# deleted at the end. It is a fixture and signs nothing else. Without gpg the
-# test says so and exits 0 without testing. Needs docker.
+# The key lives in a GNUPGHOME of this run's own and is deleted at the end. It
+# is a fixture and signs nothing else. It has a passphrase, as the release key
+# does, so signing goes through GPG_PASSPHRASE the way a release does. Without
+# gpg the test says so and exits 0 without testing. Needs docker.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -38,20 +39,20 @@ cleanup() {
 trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-gpg --batch --quiet --gen-key <<'EOF'
-%no-protection
-Key-Type: RSA
-Key-Length: 3072
-Key-Usage: sign
-Name-Real: terraform-provider-uru test key
-Expire-Date: 1d
-%commit
-EOF
+passphrase=test-passphrase-$$
+gpg --batch --quiet --pinentry-mode loopback --passphrase "$passphrase" \
+	--quick-gen-key "terraform-provider-uru test key" rsa3072 sign 1d
+# The agent would otherwise remember the passphrase from the generation, and
+# signing would pass without it.
+gpgconf --kill gpg-agent
 fpr=$(signing_fingerprint)
 key_id=$(printf '%s' "$fpr" | cut -c25-40)
 
 scripts/build.sh "$version" "$root" "$tmp/dist"
-scripts/sign.sh "$version" "$tmp/dist"
+if GPG_PASSPHRASE=wrong scripts/sign.sh "$version" "$tmp/dist" >/dev/null 2>&1; then
+	fail "sign.sh signed with a wrong passphrase"
+fi
+GPG_PASSPHRASE=$passphrase scripts/sign.sh "$version" "$tmp/dist"
 URU_REGISTRY_LOCAL="$tmp/state" URU_REGISTRY_DIST="$tmp/dist" scripts/registry-publish.sh "$version"
 
 docker network create "$net" >/dev/null

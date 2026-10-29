@@ -10,7 +10,7 @@
 # Without Cloudflare credentials it says so and publishes nothing: the
 # registry is optional for a release.
 #
-#   CLOUDFLARE_API_TOKEN   token with R2 edit on the bucket
+#   CLOUDFLARE_API_TOKEN   token with Workers R2 Storage Bucket Item Write on the bucket
 #   CLOUDFLARE_ACCOUNT_ID  the account that holds the bucket
 #   GNUPGHOME              holds the release signing key, whose public half
 #                          the registry hands to Terraform

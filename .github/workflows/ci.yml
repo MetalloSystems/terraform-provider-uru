@@ -36,8 +36,8 @@ jobs:
       - name: Test the provider and the registry
         run: scripts/test.sh
 
-  # gpg is on GitHub's Ubuntu runners: scripts/test-registry.sh skips loudly
-  # where it is missing.
+  # GitHub's Ubuntu runners, which the SDK repos use too, have gpg.
+  # scripts/test-registry.sh skips loudly where it is missing.
   registry:
     runs-on: ubuntu-latest
     steps:
