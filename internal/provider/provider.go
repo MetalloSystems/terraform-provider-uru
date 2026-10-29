@@ -68,9 +68,6 @@ func (p *uruProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *
 func (p *uruProvider) Configure(ctx context.Context, req provider.ConfigureRequest, resp *provider.ConfigureResponse) {
 	var m providerModel
 	resp.Diagnostics.Append(req.Config.Get(ctx, &m)...)
-	if resp.Diagnostics.HasError() {
-		return
-	}
 	s, diags := resolve(m, os.Getenv)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
@@ -82,7 +79,6 @@ func (p *uruProvider) Configure(ctx context.Context, req provider.ConfigureReque
 		return
 	}
 	resp.DataSourceData = client
-	resp.ResourceData = client
 }
 
 func (p *uruProvider) Resources(context.Context) []func() resource.Resource {

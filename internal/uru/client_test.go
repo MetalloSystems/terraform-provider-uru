@@ -2,6 +2,7 @@ package uru
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 // fakeControl answers the token endpoint for one client and GET /api/v1/version
 // for its token only.
 type fakeControl struct {
+	attempts  int
 	tokens    int
 	versions  int
 	status    int
@@ -24,6 +26,7 @@ type fakeControl struct {
 func (f *fakeControl) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/oauth2/token":
+		f.attempts++
 		id, secret, ok := r.BasicAuth()
 		if !ok || id != "ci" || secret != "s3cret" || r.FormValue("grant_type") != "client_credentials" {
 			w.Header().Set("Content-Type", "application/json")
@@ -82,7 +85,8 @@ func TestNewSignsInAndVersionUsesTheToken(t *testing.T) {
 }
 
 func TestNewRefusesWrongCredentials(t *testing.T) {
-	srv := httptest.NewServer(&fakeControl{})
+	fake := &fakeControl{}
+	srv := httptest.NewServer(fake)
 	defer srv.Close()
 
 	_, err := New(t.Context(), srv.URL, "ci", "wrong")
@@ -92,6 +96,10 @@ func TestNewRefusesWrongCredentials(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "sign in to "+srv.URL+" as ci") {
 		t.Fatalf("err = %q, want it to name the endpoint and the client", err)
+	}
+	// oauth2's auto-detection would retry a refusal with the secret in the body.
+	if fake.attempts != 1 {
+		t.Fatalf("token requests = %d, want 1: the credentials go in the Authorization header only", fake.attempts)
 	}
 }
 
@@ -148,8 +156,28 @@ func TestVersionRefusesABodyThatIsNotJSON(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if _, err := c.Version(t.Context()); err == nil || !strings.Contains(err.Error(), "decode GET /api/v1/version") {
-		t.Fatalf("err = %v, want a decode error", err)
+	_, err = c.Version(t.Context())
+	var syntax *json.SyntaxError
+	if !errors.As(err, &syntax) {
+		t.Fatalf("err = %v, want it to wrap the *json.SyntaxError", err)
+	}
+	if err.Error() != "decode GET /api/v1/version: invalid character '<' looking for beginning of value" {
+		t.Fatalf("err = %q", err)
+	}
+}
+
+func TestVersionRefusesAMissingContext(t *testing.T) {
+	srv := httptest.NewServer(&fakeControl{})
+	defer srv.Close()
+
+	c, err := New(t.Context(), srv.URL, "ci", "s3cret")
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	var ctx context.Context
+	_, err = c.Version(ctx)
+	if err == nil || err.Error() != "GET /api/v1/version: net/http: nil Context" || errors.Unwrap(err) == nil {
+		t.Fatalf("err = %v, want the request error, wrapped", err)
 	}
 }
 

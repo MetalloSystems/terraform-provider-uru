@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -196,5 +197,32 @@ func TestProviderReportsItsNameAndVersion(t *testing.T) {
 	New("1.2.3")().Metadata(t.Context(), provider.MetadataRequest{}, &resp)
 	if resp.TypeName != "uru" || resp.Version != "1.2.3" {
 		t.Fatalf("metadata = %+v, want uru 1.2.3", resp)
+	}
+}
+
+func TestSchemasDescribeEveryAttribute(t *testing.T) {
+	var presp provider.SchemaResponse
+	New("test")().Schema(t.Context(), provider.SchemaRequest{}, &presp)
+	if presp.Schema.Description == "" {
+		t.Error("the provider has no description")
+	}
+	for name, a := range presp.Schema.Attributes {
+		if a.GetDescription() == "" || !a.IsOptional() {
+			t.Errorf("provider attribute %s: description %q, optional %v", name, a.GetDescription(), a.IsOptional())
+		}
+		if a.IsSensitive() != (name == "client_secret") {
+			t.Errorf("provider attribute %s: sensitive %v", name, a.IsSensitive())
+		}
+	}
+
+	var dresp datasource.SchemaResponse
+	newVersionDataSource().Schema(t.Context(), datasource.SchemaRequest{}, &dresp)
+	if dresp.Schema.Description == "" {
+		t.Error("uru_version has no description")
+	}
+	for name, a := range dresp.Schema.Attributes {
+		if a.GetDescription() == "" {
+			t.Errorf("uru_version attribute %s has no description", name)
+		}
 	}
 }
