@@ -90,8 +90,7 @@ func (all fieldSides) at(name string) *sides {
 func (all fieldSides) addCreate(c Source) {
 	for field, s := range props(c.Schema) {
 		e := all.at(rename(c.Renames, field))
-		e.write, e.inCreate, e.required = s, true, slices.Contains(c.Schema.Required, field)
-		e.deprecated = e.deprecated || s.Deprecated
+		e.write, e.inCreate, e.required, e.deprecated = s, true, slices.Contains(c.Schema.Required, field), s.Deprecated
 	}
 }
 
