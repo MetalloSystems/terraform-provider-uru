@@ -12,10 +12,12 @@ import (
 )
 
 // Source is a request body. Renames maps a request field to the attribute it
-// sets, where the two names differ.
+// sets, where the two names differ. Deprecated is set when the spec
+// deprecates the request itself.
 type Source struct {
-	Schema  *apispec.Schema
-	Renames map[string]string
+	Schema     *apispec.Schema
+	Renames    map[string]string
+	Deprecated bool
 }
 
 // Resource is what the spec says about one kind of resource. ID is the read's
@@ -55,8 +57,9 @@ type Attr struct {
 	Read        bool
 	Replace     bool
 	Sensitive   bool
-	// Deprecated is set when the spec marks the field deprecated in any
-	// request that writes it or in the read.
+	// Deprecated is set when the spec marks the field deprecated in the read
+	// or in any request that writes it, or when every request that writes it
+	// is deprecated.
 	Deprecated bool
 }
 
@@ -73,7 +76,13 @@ type sides struct {
 	inCreate    bool
 	updated     bool
 	deprecated  bool
-	readName    string
+	// live is set when a request the spec does not deprecate writes it.
+	live     bool
+	readName string
+}
+
+func (e *sides) isDeprecated() bool {
+	return e.deprecated || (e.write != nil && !e.live)
 }
 
 // fieldSides gathers, per attribute, how each request writes it and how the
@@ -91,6 +100,7 @@ func (all fieldSides) addCreate(c Source) {
 	for field, s := range props(c.Schema) {
 		e := all.at(rename(c.Renames, field))
 		e.write, e.inCreate, e.required, e.deprecated = s, true, slices.Contains(c.Schema.Required, field), s.Deprecated
+		e.live = !c.Deprecated
 	}
 }
 
@@ -99,6 +109,7 @@ func (all fieldSides) addUpdate(u Source) {
 		e := all.at(rename(u.Renames, field))
 		e.updated = true
 		e.deprecated = e.deprecated || s.Deprecated
+		e.live = e.live || !u.Deprecated
 		if e.write == nil {
 			e.write = s
 		}
@@ -128,13 +139,14 @@ func Build(r Resource) *Attr {
 	for name, e := range all {
 		if a := m.merge(name, name, e.write, e.read); a != nil {
 			a.ReadName, a.Required, a.Replace = e.readName, e.required, e.inCreate && !e.updated
-			a.Deprecated = e.deprecated
+			a.Deprecated = e.isDeprecated()
 			root.Attrs = append(root.Attrs, a)
 		}
 	}
 	slices.Sort(m.skipped)
 	root.Skipped = m.skipped
 	root.applyKeys(r.ListKeys)
+	root.applyNestedDeprecations(r.Updates)
 	root.applyRequired(r.Required)
 	return root
 }
@@ -143,6 +155,31 @@ func (a *Attr) applyKeys(keys map[string]string) {
 	for name, key := range keys {
 		if c := a.Child(name); c != nil {
 			c.Key = key
+		}
+	}
+}
+
+// applyNestedDeprecations marks the nested fields each update deprecates,
+// since merge took a field's nested shape from its first writer only.
+func (a *Attr) applyNestedDeprecations(updates []Source) {
+	for _, u := range updates {
+		for field, s := range props(u.Schema) {
+			if c := a.Child(rename(u.Renames, field)); c != nil {
+				c.markDeprecated(s)
+			}
+		}
+	}
+}
+
+func (a *Attr) markDeprecated(s *apispec.Schema) {
+	if a.Elem != nil {
+		a.Elem.markDeprecated(items(s))
+		return
+	}
+	for name, p := range props(s) {
+		if c := a.Child(name); c != nil {
+			c.Deprecated = c.Deprecated || p.Deprecated
+			c.markDeprecated(p)
 		}
 	}
 }

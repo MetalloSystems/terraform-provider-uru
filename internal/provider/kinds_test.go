@@ -3,6 +3,7 @@ package provider
 import (
 	"encoding/json"
 	"errors"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -148,6 +149,11 @@ func TestEveryDefinitionMatchesTheSpec(t *testing.T) {
 			t.Errorf("%s: an accepted create does not name %q and its task: %v", d.name, d.createRef, err)
 		}
 	}
+	for _, d := range definitions {
+		for _, problem := range queryProblems(t, spec.OpenAPI, "delete", d.collection+"/{id}", d.deleteQuery) {
+			t.Errorf("%s: %s", d.name, problem)
+		}
+	}
 	ks := builtKinds(t)
 	if got := ks["vm"].def.deleteQuery.Get("delete_disks"); got != "true" {
 		t.Errorf("a VM is deleted with delete_disks=%q, want its disks deleted with it", got)
@@ -241,5 +247,64 @@ func TestADeprecatedOperationDeprecatesWhatNeedsIt(t *testing.T) {
 	}
 	if k := thingKind(t); resourceSchema(k).DeprecationMessage != "" || dataSourceSchema(k).DeprecationMessage != "" {
 		t.Error("nothing deprecated deprecates uru_thing")
+	}
+}
+
+func TestADeprecatedRequestDeprecatesWhatOnlyItWrites(t *testing.T) {
+	for name, tc := range map[string]struct {
+		method, path string
+		want         map[string]bool
+	}{
+		"the label call": {"put", "/things/{id}/label", map[string]bool{"label": true, "name": false, "size": false}},
+		"the create":     {"post", "/things", map[string]bool{"zone": true, "token": true, "name": false, "size": false}},
+		"nothing":        {"get", "/things", map[string]bool{"label": false, "zone": false}},
+	} {
+		root := thingKindDeprecating(t, tc.method, tc.path).root
+		for attr, want := range tc.want {
+			if got := child(t, root, attr).Deprecated; got != want {
+				t.Errorf("%s deprecated: %s deprecated = %v, want %v", name, attr, got, want)
+			}
+		}
+	}
+}
+
+// queryProblems names each query parameter of q the spec does not give the
+// operation, or deprecates, so a spec that drops one fails the build rather
+// than the parameter being ignored, such as a VM delete keeping its disks.
+func queryProblems(t *testing.T, doc []byte, method, path string, q url.Values) []string {
+	t.Helper()
+	type param struct {
+		Name, In   string
+		Deprecated bool
+	}
+	var s struct {
+		Paths map[string]map[string]struct{ Parameters []param }
+	}
+	if err := json.Unmarshal(doc, &s); err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for name := range q {
+		i := slices.IndexFunc(s.Paths[path][method].Parameters, func(p param) bool {
+			return p.Name == name && p.In == "query"
+		})
+		switch {
+		case i < 0:
+			out = append(out, method+" "+path+" has no query parameter "+name)
+		case s.Paths[path][method].Parameters[i].Deprecated:
+			out = append(out, method+" "+path+" deprecates the query parameter "+name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestQueryProblemsNamesAMissingOrDeprecatedParameter(t *testing.T) {
+	doc := []byte(`{"paths": {"/x": {"delete": {"parameters": [
+		{"name": "ok", "in": "query"}, {"name": "old", "in": "query", "deprecated": true}, {"name": "id", "in": "path"}]}}}}`)
+	got := queryProblems(t, doc, "delete", "/x", url.Values{"ok": {"1"}, "old": {"1"}, "id": {"1"}, "gone": {"1"}})
+	want := []string{"delete /x deprecates the query parameter old", "delete /x has no query parameter gone", "delete /x has no query parameter id"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("problems = %q, want %q", got, want)
 	}
 }

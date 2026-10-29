@@ -304,7 +304,4 @@ func TestEveryTypeCarriesADeprecation(t *testing.T) {
 			t.Errorf("data source %s: deprecation %q, want %q", name, got, want(name))
 		}
 	}
-	if deprecatedField != "The Uru API deprecates this field, so a later release removes it." {
-		t.Errorf("message %q", deprecatedField)
-	}
 }

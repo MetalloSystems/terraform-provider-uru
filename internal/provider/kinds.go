@@ -168,13 +168,13 @@ func buildKind(s *apispec.Spec, d definition) (*kind, error) {
 	if err != nil {
 		return nil, err
 	}
-	k.createReq = model.Source{Schema: create}
+	k.createReq = model.Source{Schema: create, Deprecated: s.Deprecated(http.MethodPost, d.collection)}
 	for _, op := range d.updates {
 		body, err := s.Request(op.method, op.path)
 		if err != nil {
 			return nil, err
 		}
-		k.updateReqs = append(k.updateReqs, model.Source{Schema: body, Renames: op.renames})
+		k.updateReqs = append(k.updateReqs, model.Source{Schema: body, Renames: op.renames, Deprecated: s.Deprecated(op.method, op.path)})
 	}
 	read, err := s.Data(http.MethodGet, k.item(), "200")
 	if err != nil {
@@ -196,8 +196,8 @@ func buildKind(s *apispec.Spec, d definition) (*kind, error) {
 }
 
 // firstDeprecated is the first of ops the spec deprecates, as "METHOD path",
-// or empty. An update is left out: without it an attribute only changes how
-// it is applied, and the resource stays.
+// or empty. An update is left out: the resource stays without it, and what
+// only that update writes is deprecated instead (model.Build).
 func firstDeprecated(s *apispec.Spec, ops [][2]string) string {
 	for _, op := range ops {
 		if s.Deprecated(op[0], op[1]) {
