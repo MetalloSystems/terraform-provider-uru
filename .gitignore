@@ -1,0 +1,6 @@
+dist/
+/terraform-provider-uru
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
