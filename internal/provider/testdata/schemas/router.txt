@@ -1,0 +1,13 @@
+cluster_id string computed optional replace
+gateway object computed
+gateway.ip_address string computed
+gateway.network_id string computed
+gateway.network_name string computed
+gateway.node_ids list(string) computed
+gateway.snat_enabled boolean computed
+id string computed
+name string required
+networks list(object) computed
+networks[].id string computed
+networks[].ip string computed
+networks[].name string computed

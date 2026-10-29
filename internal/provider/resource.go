@@ -21,6 +21,7 @@ type kindResource struct {
 var (
 	_ resource.ResourceWithConfigure   = (*kindResource)(nil)
 	_ resource.ResourceWithImportState = (*kindResource)(nil)
+	_ resource.ResourceWithModifyPlan  = (*kindResource)(nil)
 )
 
 func (r *kindResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -62,6 +63,12 @@ func (r *kindResource) Update(ctx context.Context, req resource.UpdateRequest, r
 
 func (r *kindResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
 	r.report(&resp.Diagnostics, "delete", nil, r.k.delete(ctx, r.client, stringOf(req.State.Raw, "id")))
+}
+
+func (r *kindResource) ModifyPlan(_ context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if !req.Plan.Raw.IsNull() {
+		resp.RequiresReplace = r.k.replaces(req.Plan.Raw, req.State.Raw)
+	}
 }
 
 func (r *kindResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {

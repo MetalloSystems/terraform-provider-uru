@@ -3,12 +3,12 @@
 page_title: "uru_vm Resource - Uru"
 subcategory: ""
 description: |-
-  A virtual machine. Creating, changing and deleting one waits for its task, and a failed task fails the apply.
+  A virtual machine. Creating, changing and deleting one waits for its task, and a failed task fails the apply. Deleting one deletes its disks too, a disk it took over through volume_id included. Each disk is told apart by its serial, and each NIC keeps its port while it stays on the same network.
 ---
 
 # uru_vm (Resource)
 
-A virtual machine. Creating, changing and deleting one waits for its task, and a failed task fails the apply.
+A virtual machine. Creating, changing and deleting one waits for its task, and a failed task fails the apply. Deleting one deletes its disks too, a disk it took over through volume_id included. Each disk is told apart by its serial, and each NIC keeps its port while it stays on the same network.
 
 ## Example Usage
 
@@ -28,6 +28,7 @@ resource "uru_vm" "web" {
   vcpus     = 2
   memory_mb = 2048
   disks = [{
+    serial       = "root"
     type         = "volume"
     datastore_id = data.uru_datastore.local.id
     size_gb      = 20
@@ -78,6 +79,10 @@ resource "uru_vm" "web" {
 <a id="nestedatt--disks"></a>
 ### Nested Schema for `disks`
 
+Required:
+
+- `serial` (String) Names the disk within its VM, and is how a reconfigure tells which disk is which. It must be unique in the VM.
+
 Optional:
 
 - `bus` (String) How the guest sees the disk: virtio, scsi, sata or ide. Empty means scsi, or sata for a cdrom. The node reads any value other than virtio, ide or sata as scsi, so a misspelled bus attaches the disk on scsi. A cdrom is on sata or ide, and a UEFI VM has no ide.
@@ -88,7 +93,6 @@ Optional:
 - `rbd_hosts` (List of String) The Ceph monitors of an rbd disk, each as "host:port".
 - `rbd_secret_uuid` (String) The UUID of the Ceph secret, already defined on the node, that holds the key of rbd_auth_username. Used by rbd disks only.
 - `read_only` (Boolean) Attaches the disk read-only to the guest. Omitted is false (read-write).
-- `serial` (String) Names the disk within its VM, and is how a reconfigure tells which disk is which. It must be unique in the VM.
 - `size_gb` (Number) The size of a volume in GiB (1 GiB is 1024 MiB), which must be above 0 on a create. A reconfigure grows a kept volume with a larger value, and 0 keeps its size. It is ignored for the other types.
 - `source` (String) What the disk opens, by type: a cdrom's ISO path relative to the root of its datastore (such as iso/debian.iso), or /usr/share/uru/media/uru-tools.iso with no datastore_id for the Uru Tools disc with the Windows VirtIO drivers (/usr/share/uru/media/virtio-win.iso, their older path, is still accepted), the absolute path of a file or block disk on the node, or the image of an rbd disk. Empty for a volume.
 - `type` (String) What the disk is: volume, cdrom, file, block or rbd. It decides which of the other fields apply.

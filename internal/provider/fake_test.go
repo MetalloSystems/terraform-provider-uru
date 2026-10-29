@@ -100,6 +100,8 @@ type fakeThings struct {
 	// empty answers GET of that path with no data, refuseLabel every label.
 	empty, refuseLabel string
 	taskPolls          int
+	// running keeps every task running.
+	running bool
 	// pending is how many reads a new thing answers with state pending.
 	pending int
 	calls   []string
@@ -224,6 +226,8 @@ func (f *fakeThings) create(body map[string]any) (int, any) {
 func (f *fakeThings) task() string {
 	id := fmt.Sprintf("task-%d", len(f.tasks)+1)
 	switch {
+	case f.running:
+		f.tasks[id] = map[string]any{"id": id, "status": "running"}
 	case f.failTask != "":
 		f.tasks[id] = map[string]any{"id": id, "status": "failed", "outcome": "error", "message": f.failTask}
 		f.failTask = ""
@@ -267,6 +271,12 @@ func settle(th map[string]any) map[string]any {
 		}
 	}
 	return th
+}
+
+func (f *fakeThings) polls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.taskPolls
 }
 
 func (f *fakeThings) callLog() []string {

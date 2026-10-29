@@ -76,8 +76,9 @@ Each resource's attributes come from the API spec the provider was built from (`
 - An attribute the API takes only when the resource is created, such as a network's `cidr`, replaces the resource when it changes. The others change it in place.
 - An attribute the API sets when you leave it out, such as a VM's disk `bus`, keeps the value Uru chose.
 - A change Uru runs as a task, such as creating, changing or deleting a VM, waits for the task. A failed task fails the apply. A VM or datastore whose create failed stays in the state as tainted, so the next apply replaces it. A task that ends with a warning, such as a change that applies at the VM's next restart, shows it as a Terraform warning.
-- Deleting a `uru_vm` deletes its disks too.
-- `terraform import uru_vm.web <id>` imports an existing resource by the id the API and the web UI show. An attribute the API never returns, such as a datastore's `ceph_secret`, stays empty after an import.
+- Deleting a `uru_vm` deletes its disks too, a disk it took over through `volume_id` included.
+- A VM's disks are told apart by their `serial`, which each disk must set, and a NIC keeps its port while it stays on the same network. Removing one disk or NIC keeps the others as they are.
+- `terraform import uru_vm.web <id>` imports an existing resource by the id the API and the web UI show. An attribute the API never returns, such as a datastore's `ceph_secret` or a VM's `cluster_id`, stays empty after an import, and setting it in the configuration then only records it: it does not replace the resource.
 - Each data source reads one resource by its `id` or by its `name`. A name must match exactly one.
 
 ```terraform
@@ -90,6 +91,7 @@ resource "uru_vm" "web" {
   vcpus     = 2
   memory_mb = 2048
   disks = [{
+    serial       = "root"
     type         = "volume"
     datastore_id = data.uru_datastore.local.id
     size_gb      = 20

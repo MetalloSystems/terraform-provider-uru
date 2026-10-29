@@ -3,12 +3,12 @@
 page_title: "uru_vm Data Source - Uru"
 subcategory: ""
 description: |-
-  A virtual machine. Creating, changing and deleting one waits for its task, and a failed task fails the apply. Read by its id or its name.
+  A virtual machine. Creating, changing and deleting one waits for its task, and a failed task fails the apply. Deleting one deletes its disks too, a disk it took over through volume_id included. Each disk is told apart by its serial, and each NIC keeps its port while it stays on the same network. Read by its id or its name.
 ---
 
 # uru_vm (Data Source)
 
-A virtual machine. Creating, changing and deleting one waits for its task, and a failed task fails the apply. Read by its id or its name.
+A virtual machine. Creating, changing and deleting one waits for its task, and a failed task fails the apply. Deleting one deletes its disks too, a disk it took over through volume_id included. Each disk is told apart by its serial, and each NIC keeps its port while it stays on the same network. Read by its id or its name.
 
 ## Example Usage
 

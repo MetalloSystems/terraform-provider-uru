@@ -105,18 +105,103 @@ func (a *Attr) listFromJSON(v any, prior tftypes.Value) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	priors := elems(prior)
+	priors := a.pairer(elems(prior))
 	out := make([]tftypes.Value, len(items))
 	for i, item := range items {
-		p := tftypes.NewValue(a.Elem.TFType(), nil)
-		if i < len(priors) {
-			p = priors[i]
-		}
-		if out[i], err = a.Elem.FromJSON(item, p); err != nil {
+		if out[i], err = a.Elem.FromJSON(item, priors.take(i, a.jsonKey(item))); err != nil {
 			return nil, err
 		}
 	}
 	return out, nil
+}
+
+// pairer hands out the prior element each element is paired with: the first
+// one not yet taken with the same key in a keyed list, else the one at the
+// same index.
+type pairer struct {
+	keyed bool
+	keys  []string
+	vals  []tftypes.Value
+	taken []bool
+	none  tftypes.Value
+}
+
+func (a *Attr) pairer(priors []tftypes.Value) *pairer {
+	p := &pairer{keyed: a.Key != "", vals: priors, taken: make([]bool, len(priors)), none: tftypes.NewValue(a.Elem.TFType(), nil)}
+	for _, v := range priors {
+		p.keys = append(p.keys, a.valueKey(v))
+	}
+	return p
+}
+
+func (p *pairer) take(i int, key string) tftypes.Value {
+	if !p.keyed {
+		return p.at(i)
+	}
+	return p.byKey(key)
+}
+
+func (p *pairer) at(i int) tftypes.Value {
+	if i < len(p.vals) {
+		return p.vals[i]
+	}
+	return p.none
+}
+
+func (p *pairer) byKey(key string) tftypes.Value {
+	for j, k := range p.keys {
+		if !p.taken[j] && key != "" && k == key {
+			p.taken[j] = true
+			return p.vals[j]
+		}
+	}
+	return p.none
+}
+
+func (a *Attr) jsonKey(item any) string {
+	if a.Key == "" {
+		return ""
+	}
+	m, _ := item.(map[string]any)
+	k, _ := m[a.Elem.Child(a.Key).ReadName].(string)
+	return k
+}
+
+func (a *Attr) valueKey(v tftypes.Value) string {
+	var k string
+	_ = Get(v, a.Key).As(&k)
+	return k
+}
+
+// Fill is plan with what it does not know yet taken from cur: an unknown
+// value whole, and in a keyed list each element's unknown fields from the
+// element of cur with the same key. An element with no match keeps its
+// unknowns, which a request then leaves out.
+func (a *Attr) Fill(plan, cur tftypes.Value) tftypes.Value {
+	if !plan.IsKnown() {
+		return cur
+	}
+	if a.Key == "" || plan.IsNull() {
+		return plan
+	}
+	curs := a.pairer(elems(cur))
+	var out []tftypes.Value
+	for i, p := range elems(plan) {
+		out = append(out, fillFields(p, curs.take(i, a.valueKey(p))))
+	}
+	return tftypes.NewValue(plan.Type(), out)
+}
+
+func fillFields(plan, cur tftypes.Value) tftypes.Value {
+	have := fields(cur)
+	out := map[string]tftypes.Value{}
+	for k, v := range fields(plan) {
+		if c, ok := have[k]; ok && !v.IsKnown() {
+			v = c
+		}
+		out[k] = v
+	}
+	return tftypes.NewValue(plan.Type(), out)
 }
 
 func (a *Attr) objectFromJSON(v any, prior tftypes.Value) (any, error) {

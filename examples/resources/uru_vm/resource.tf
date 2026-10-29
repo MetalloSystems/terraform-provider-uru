@@ -13,6 +13,7 @@ resource "uru_vm" "web" {
   vcpus     = 2
   memory_mb = 2048
   disks = [{
+    serial       = "root"
     type         = "volume"
     datastore_id = data.uru_datastore.local.id
     size_gb      = 20

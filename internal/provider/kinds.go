@@ -2,6 +2,9 @@ package provider
 
 import (
 	"fmt"
+
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	"net/http"
 	"net/url"
 
@@ -26,6 +29,9 @@ type definition struct {
 	updates     []operation
 	readRenames map[string]string
 	sensitive   []string
+	// listKeys and required are model.Resource's ListKeys and Required.
+	listKeys map[string]string
+	required []string
 	// ready, when set, tells from a read whether a created resource can be
 	// used yet. A create waits for it, so what depends on the resource in
 	// the same apply does not find it unusable.
@@ -43,8 +49,10 @@ type operation struct {
 
 var definitions = []definition{
 	{
-		name:        "vm",
-		description: "A virtual machine. Creating, changing and deleting one waits for its task, and a failed task fails the apply.",
+		name: "vm",
+		description: "A virtual machine. Creating, changing and deleting one waits for its task, and a failed task fails the apply. " +
+			"Deleting one deletes its disks too, a disk it took over through volume_id included. Each disk is told apart by its serial, " +
+			"and each NIC keeps its port while it stays on the same network.",
 		collection:  "/vms",
 		idField:     "uuid",
 		createRef:   "vm_id",
@@ -57,6 +65,10 @@ var definitions = []definition{
 			{method: http.MethodPut, path: "/vms/{id}/ha", renames: map[string]string{"restart_priority": "ha_restart_priority"}},
 		},
 		readRenames: map[string]string{"nested_virt": "nested_virtualization"},
+		// Uru pairs a reconfigure's disks with the VM's by serial and its NICs
+		// by port, and a NIC keeps its port only on the same network.
+		listKeys: map[string]string{"disks": "serial", "interfaces": "network_id"},
+		required: []string{"disks.serial"},
 	},
 	{
 		name:        "network",
@@ -171,6 +183,21 @@ func buildKind(s *apispec.Spec, d definition) (*kind, error) {
 	}
 	k.root = model.Build(model.Resource{
 		ID: d.idField, Create: k.createReq, Updates: k.updateReqs, Read: read, ReadRenames: d.readRenames, Sensitive: sensitive,
+		ListKeys: d.listKeys, Required: d.required,
 	})
 	return k, nil
+}
+
+// replaces is the write-only create-only fields plan changes from a value
+// state holds. Such a field has no attribute plan modifier: an import leaves
+// it null, since Uru never reads it back, and setting it then only records it.
+func (k *kind) replaces(plan, state tftypes.Value) path.Paths {
+	var out path.Paths
+	for _, a := range k.root.Attrs {
+		s := model.Get(state, a.Name)
+		if a.Replace && !a.Read && !s.IsNull() && !model.Get(plan, a.Name).Equal(s) {
+			out = append(out, path.Root(a.Name))
+		}
+	}
+	return out
 }

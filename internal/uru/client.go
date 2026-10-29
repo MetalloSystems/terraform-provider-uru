@@ -53,8 +53,10 @@ func IsNotFound(err error) bool {
 	return errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound
 }
 
-// TaskTimeout bounds how long WaitTask waits for one task.
-const TaskTimeout = 30 * time.Minute
+// TaskTimeout bounds how long WaitTask waits for one task. Uru lets a node
+// work on a datastore's disks for up to 31 minutes, and a task still running
+// when this runs out leaves the resource tainted.
+const TaskTimeout = 45 * time.Minute
 
 // DefaultTimeout bounds each HTTP request when Config.Timeout is zero.
 const DefaultTimeout = 30 * time.Second

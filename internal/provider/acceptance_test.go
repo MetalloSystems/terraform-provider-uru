@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
 
 	"github.com/metallosystems/terraform-provider-uru/internal/uru"
 )
@@ -257,4 +259,121 @@ func TestAccVMFailedTaskFailsTheApply(t *testing.T) {
 		Config:      vmConfig(cluster, "tfacc-vm-refused", 1, 512, serial),
 		ExpectError: regexp.MustCompile(`(?s)Cannot create uru_vm.*task \S+ failed`),
 	})
+}
+
+// vmTwoDisksConfig is a VM with the disks and the NIC network given, on a
+// datastore and two networks made alongside it.
+func vmTwoDisksConfig(disks string, network string) string {
+	return `
+resource "uru_datastore" "d" {
+  name   = "tfacc-ident-ds"
+  type   = "dir"
+  config = { path = "/var/lib/uru/tfacc-ident-ds" }
+}
+
+resource "uru_network" "a" {
+  name = "tfacc-ident-net-a"
+  kind = "overlay"
+  cidr = "10.234.0.0/24"
+}
+
+resource "uru_network" "b" {
+  name = "tfacc-ident-net-b"
+  kind = "overlay"
+  cidr = "10.235.0.0/24"
+}
+
+resource "uru_vm" "v" {
+  name       = "tfacc-ident"
+  vcpus      = 1
+  memory_mb  = 512
+  disks      = [` + disks + `]
+  interfaces = [{ network_id = uru_network.` + network + `.id }]
+}`
+}
+
+func accDisk(serial string, size int) string {
+	return fmt.Sprintf(`{
+    serial       = %q
+    type         = "volume"
+    datastore_id = uru_datastore.d.id
+    size_gb      = %d
+  }`, serial, size)
+}
+
+// Uru pairs a VM's disks by serial and its NICs by port, so removing the first
+// of two disks keeps the second, and moving the NIC to another network gives
+// it a port there.
+func TestAccVMKeepsTheDiskItStillHasAndMovesItsNIC(t *testing.T) {
+	accCluster(t)
+	var keptID, oldPort string
+	accTest(t,
+		resource.TestStep{
+			Config: vmTwoDisksConfig(accDisk("first", 1)+", "+accDisk("second", 2), "a"),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr("uru_vm.v", "disks.#", "2"),
+				resource.TestCheckResourceAttr("uru_vm.v", "disks.1.serial", "second"),
+				func(s *terraform.State) error {
+					attrs := s.RootModule().Resources["uru_vm.v"].Primary.Attributes
+					keptID, oldPort = attrs["disks.1.id"], attrs["interfaces.0.port_id"]
+					return nil
+				},
+			),
+		},
+		resource.TestStep{
+			Config: vmTwoDisksConfig(accDisk("second", 2), "b"),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr("uru_vm.v", "disks.#", "1"),
+				resource.TestCheckResourceAttr("uru_vm.v", "disks.0.serial", "second"),
+				resource.TestCheckResourceAttr("uru_vm.v", "disks.0.size_gb", "2"),
+				resource.TestCheckResourceAttrPair("uru_vm.v", "interfaces.0.network_id", "uru_network.b", "id"),
+				func(s *terraform.State) error {
+					attrs := s.RootModule().Resources["uru_vm.v"].Primary.Attributes
+					if keptID == "" || attrs["disks.0.id"] != keptID {
+						return fmt.Errorf("the kept disk is %q, want the second disk %q", attrs["disks.0.id"], keptID)
+					}
+					if attrs["interfaces.0.port_id"] == oldPort {
+						return fmt.Errorf("the NIC kept port %s of the network it left", oldPort)
+					}
+					return nil
+				},
+			),
+		},
+	)
+}
+
+// An import cannot read a VM's cluster_id back, and setting it in the
+// configuration afterwards must not replace the VM.
+func TestAccImportedVMIsNotReplacedForItsClusterID(t *testing.T) {
+	cluster := accCluster(t)
+	vm := fmt.Sprintf(`resource "uru_vm" "v" {
+  name       = "tfacc-import"
+  vcpus      = 1
+  memory_mb  = 512
+  cluster_id = %q
+}`, cluster)
+	accTest(t,
+		resource.TestStep{Config: vm},
+		resource.TestStep{Config: `removed {
+  from = uru_vm.v
+  lifecycle {
+    destroy = false
+  }
+}`},
+		resource.TestStep{
+			Config: `data "uru_vm" "by_name" {
+  name = "tfacc-import"
+}
+
+import {
+  to = uru_vm.v
+  id = data.uru_vm.by_name.id
+}
+` + vm,
+			ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
+				plancheck.ExpectResourceAction("uru_vm.v", plancheck.ResourceActionUpdate),
+			}},
+			Check: resource.TestCheckResourceAttr("uru_vm.v", "cluster_id", cluster),
+		},
+	)
 }

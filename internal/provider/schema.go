@@ -21,6 +21,8 @@ func resourceSchema(k *kind) schema.Schema {
 
 // flags is how Terraform treats an attribute. keep holds a computed value
 // from one plan to the next, since the API changes it only when asked to.
+// Only a top-level field keeps it: a list's elements pair by index in a plan,
+// which is not how Uru pairs them, so a request fills them by key instead.
 type flags struct {
 	required, optional, computed, keep, replace bool
 }
@@ -31,12 +33,12 @@ func flagsOf(a *model.Attr, top bool) flags {
 	if !a.Write {
 		return flags{computed: true, keep: top && a.Name == "id"}
 	}
-	f := flags{replace: a.Replace}
+	f := flags{replace: a.Replace && a.Read}
 	switch {
 	case a.Required:
 		f.required = true
 	case a.Read:
-		f.optional, f.computed, f.keep = true, true, true
+		f.optional, f.computed, f.keep = true, true, top
 	default:
 		f.optional = true
 	}

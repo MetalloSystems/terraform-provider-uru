@@ -1,0 +1,33 @@
+cluster_id string computed optional replace
+config object computed optional
+config.ceph_secret string optional sensitive
+config.ceph_username string computed optional
+config.devices list(string) computed optional
+config.export string computed optional
+config.global_lock boolean computed
+config.lun_wwid string computed optional
+config.monitors list(string) computed optional
+config.path string computed optional
+config.raid_level string computed optional
+config.rbd_pool string computed optional
+config.server string computed optional
+config.target_iqns list(string) computed
+config.thin_pool string computed
+config.vg_name string computed
+folder_id string computed optional
+id string computed
+import_id string optional replace
+name string required
+node_id string computed optional replace
+nodes list(object) computed
+nodes[].hostname string computed
+nodes[].node_id string computed
+nodes[].state string computed
+task object computed
+task.id string computed
+task.progress integer computed
+task.progress_message string computed
+task.type string computed
+type string replace required
+wipe_devices list(string) optional replace
+wipe_lun boolean optional replace

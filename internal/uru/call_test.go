@@ -214,7 +214,7 @@ func TestNewSetsTheTaskDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if c.poll != time.Second || c.taskTimeout != TaskTimeout || TaskTimeout != 30*time.Minute {
+	if c.poll != time.Second || c.taskTimeout != TaskTimeout || TaskTimeout != 45*time.Minute {
 		t.Fatalf("poll %s, task timeout %s", c.poll, c.taskTimeout)
 	}
 }

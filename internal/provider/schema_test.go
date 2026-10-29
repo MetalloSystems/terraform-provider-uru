@@ -75,7 +75,7 @@ func TestResourceSchemaPlanModifiers(t *testing.T) {
 	vm := resourceSchema(builtKinds(t)["vm"]).Attributes
 	for name, want := range map[string][]string{
 		"id":         {"Once set, the value of this attribute in state will not change."},
-		"cluster_id": {"If the value of this attribute changes, Terraform will destroy and recreate the resource."},
+		"cluster_id": nil,
 		"folder_id":  {"Once set, the value of this attribute in state will not change."},
 		"vcpus":      nil,
 		"status":     nil,
@@ -259,5 +259,17 @@ func TestEveryTypeCarriesDescriptionSensitiveAndFlags(t *testing.T) {
 		if a.GetDescription() != "D "+name || !a.IsSensitive() || !a.IsComputed() || a.IsOptional() {
 			t.Errorf("data source %s: %q sensitive %v computed %v optional %v", name, a.GetDescription(), a.IsSensitive(), a.IsComputed(), a.IsOptional())
 		}
+	}
+}
+
+// Nested fields pair with the state by key in a request, never by index, so
+// no nested value is carried from plan to plan.
+func TestNestedFieldsKeepNothingAndADiskNeedsItsSerial(t *testing.T) {
+	disks := resourceSchema(builtKinds(t)["vm"]).Attributes["disks"].(schema.ListNestedAttribute).NestedObject.Attributes
+	if mods := disks["bus"].(schema.StringAttribute).PlanModifiers; len(mods) != 0 {
+		t.Fatalf("disks.bus has %d plan modifiers, want none", len(mods))
+	}
+	if !disks["serial"].IsRequired() {
+		t.Fatal("a disk is paired by its serial, so it needs one")
 	}
 }

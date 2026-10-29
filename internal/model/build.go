@@ -6,6 +6,7 @@ package model
 import (
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/metallosystems/terraform-provider-uru/internal/apispec"
 )
@@ -27,14 +28,24 @@ type Resource struct {
 	Read        *apispec.Schema
 	ReadRenames map[string]string
 	Sensitive   map[string]bool
+	// ListKeys names, per list of objects, the field its elements are paired
+	// by between a plan and what Uru holds, rather than by their index.
+	ListKeys map[string]string
+	// Required names, as list.field, nested fields a configuration must set.
+	Required []string
 }
 
 // Attr is one attribute. Type is string, integer, number, boolean, list or
 // object. Write is set when a request carries it, Read when the read returns
 // it (as ReadName), and Replace when only the create carries it.
 type Attr struct {
-	Name        string
-	Type        string
+	Name string
+	Type string
+	// Key is, for a list of objects, the field its elements are paired by.
+	Key string
+	// Skipped lists, on the root, the fields the spec gives no shape the
+	// provider can hold, which are left out.
+	Skipped     []string
 	Description string
 	ReadName    string
 	Elem        *Attr
@@ -106,14 +117,36 @@ func Build(r Resource) *Attr {
 		all.addUpdate(u)
 	}
 	all.addRead(r)
+	m := &merger{sensitive: r.Sensitive}
 	root := &Attr{Type: "object"}
 	for name, e := range all {
-		if a := merge(name, e.write, e.read, r.Sensitive); a != nil {
+		if a := m.merge(name, name, e.write, e.read); a != nil {
 			a.ReadName, a.Required, a.Replace = e.readName, e.required, e.inCreate && !e.updated
 			root.Attrs = append(root.Attrs, a)
 		}
 	}
+	slices.Sort(m.skipped)
+	root.Skipped = m.skipped
+	root.applyKeys(r.ListKeys)
+	root.applyRequired(r.Required)
 	return root
+}
+
+func (a *Attr) applyKeys(keys map[string]string) {
+	for name, key := range keys {
+		if c := a.Child(name); c != nil {
+			c.Key = key
+		}
+	}
+}
+
+func (a *Attr) applyRequired(paths []string) {
+	for _, p := range paths {
+		list, field, _ := strings.Cut(p, ".")
+		if c := a.Child(list); c != nil && c.Elem != nil && c.Elem.Child(field) != nil {
+			c.Elem.Child(field).Required = true
+		}
+	}
 }
 
 // Writable is the fields a request sends, each with the attribute it is
@@ -152,9 +185,16 @@ func rename(renames map[string]string, field string) string {
 	return field
 }
 
+// merger builds attributes, recording at path each field the spec gives no
+// shape the provider can hold.
+type merger struct {
+	sensitive map[string]bool
+	skipped   []string
+}
+
 // merge is the attribute for a field written as w and read as r, either nil,
-// or nil itself when the spec gives the field no shape the provider can hold.
-func merge(name string, w, r *apispec.Schema, sensitive map[string]bool) *Attr {
+// or nil when the field has no shape the provider can hold.
+func (m *merger) merge(path, name string, w, r *apispec.Schema) *Attr {
 	either := w
 	if either == nil {
 		either = r
@@ -164,26 +204,43 @@ func merge(name string, w, r *apispec.Schema, sensitive map[string]bool) *Attr {
 	}
 	a := &Attr{
 		Name: name, Type: either.Type, Description: description(w, r), ReadName: name,
-		Write: w != nil, Read: r != nil, Sensitive: sensitive[name],
+		Write: w != nil, Read: r != nil, Sensitive: m.sensitive[name],
 	}
 	switch either.Type {
 	case "string", "integer", "number", "boolean":
 		return a
 	case "array":
-		a.Type = "list"
-		a.Elem = merge("", items(w), items(r), sensitive)
-		return orNil(a, a.Elem != nil)
+		return m.list(path, a, w, r)
 	case "object":
-		a.Attrs = mergeObject(w, r, sensitive)
-		return orNil(a, len(a.Attrs) > 0)
+		return m.objectAttr(path, a, w, r)
 	}
+	m.skipped = append(m.skipped, path)
 	return nil
 }
 
-func mergeObject(w, r *apispec.Schema, sensitive map[string]bool) []*Attr {
+func (m *merger) list(path string, a *Attr, w, r *apispec.Schema) *Attr {
+	a.Type = "list"
+	a.Elem = m.merge(path, "", items(w), items(r))
+	m.skipIf(a.Elem == nil && items(w) == nil && items(r) == nil, path)
+	return orNil(a, a.Elem != nil)
+}
+
+func (m *merger) objectAttr(path string, a *Attr, w, r *apispec.Schema) *Attr {
+	a.Attrs = m.object(path, w, r)
+	m.skipIf(len(union(props(w), props(r))) == 0, path)
+	return orNil(a, len(a.Attrs) > 0)
+}
+
+func (m *merger) skipIf(skip bool, path string) {
+	if skip {
+		m.skipped = append(m.skipped, path)
+	}
+}
+
+func (m *merger) object(path string, w, r *apispec.Schema) []*Attr {
 	var out []*Attr
 	for name := range union(props(w), props(r)) {
-		if c := merge(name, props(w)[name], props(r)[name], sensitive); c != nil {
+		if c := m.merge(path+"."+name, name, props(w)[name], props(r)[name]); c != nil {
 			c.Required = w != nil && slices.Contains(w.Required, name)
 			out = append(out, c)
 		}

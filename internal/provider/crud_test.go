@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"math/big"
@@ -184,7 +185,10 @@ func TestUpdateSendsTheRequiredFieldsWithTheChangedOnes(t *testing.T) {
 	}
 }
 
-func TestUpdateWithNothingChangedCallsNothing(t *testing.T) {
+// A change no update operation carries, such as a write-only field set
+// after an import, changes nothing at Uru: the update only reads the
+// resource back with the planned value kept.
+func TestUpdateWithNoOperationToCallOnlyReads(t *testing.T) {
 	k := thingKind(t)
 	f := newFakeThings()
 	c := f.serve(t)
@@ -193,9 +197,14 @@ func TestUpdateWithNothingChangedCallsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := len(f.callLog())
-	got, _, err := k.update(t.Context(), c, "th-1", state, state)
-	if err != nil || len(f.callLog()) != n || !got.Equal(state) {
-		t.Fatalf("update: %v, %d calls", err, len(f.callLog())-n)
+	plan := thingValue(k, map[string]tftypes.Value{"id": str("th-1"), "name": str("box"), "size": num(3), "zone": str("eu"),
+		"token": str("n3w"), "state": unknownStr(), "label": str("blue"), "tags": get(t, state, "tags")})
+	got, _, err := k.update(t.Context(), c, "th-1", plan, state)
+	if calls := f.callLog()[n:]; err != nil || !slices.Equal(calls, []string{"GET /api/v1/things/th-1"}) {
+		t.Fatalf("update: %v, calls %v", err, calls)
+	}
+	if !get(t, got, "token").Equal(str("n3w")) || !get(t, got, "state").Equal(str("ready")) {
+		t.Fatalf("state = %s", got)
 	}
 }
 
@@ -351,7 +360,7 @@ func TestCreateReportsWhatItCannotReadBack(t *testing.T) {
 	}
 	f.vanish, f.broken = false, "/things/th-2"
 	state, _, err := k.create(t.Context(), c, createPlan(k))
-	if err == nil || err.Error() != "GET /api/v1/things/th-2: 500: database is down" || !state.IsNull() {
+	if err == nil || err.Error() != "GET /api/v1/things/th-2: 500: database is down" || !get(t, state, "id").Equal(str("th-2")) {
 		t.Fatalf("state %s, err %v", state, err)
 	}
 }
@@ -541,5 +550,84 @@ func TestUpdateKeepsTheWarningsOfWhatRanBeforeAFailure(t *testing.T) {
 	_, warnings, err := k.update(t.Context(), c, "th-1", plan, state)
 	if err == nil || !slices.Equal(warnings, []string{"applies at restart"}) {
 		t.Fatalf("warnings %q, err %v", warnings, err)
+	}
+}
+
+func TestUpdateKeepsTheStateWhenTheReadBackFails(t *testing.T) {
+	k := thingKind(t)
+	f := newFakeThings()
+	c := f.serve(t)
+	state, _, err := k.create(t.Context(), c, createPlan(k))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.broken = "/things/th-1"
+	plan := thingValue(k, map[string]tftypes.Value{"id": str("th-1"), "name": str("box"), "size": num(3), "zone": str("eu"),
+		"token": str("t0k"), "state": unknownStr(), "label": str("red"), "tags": get(t, state, "tags")})
+	got, _, err := k.update(t.Context(), c, "th-1", plan, state)
+	if err == nil || !got.Equal(state) {
+		t.Fatalf("err %v, state %s, want the prior state and the error", err, got)
+	}
+}
+
+func TestACreateWhoseTaskFailsAndCannotBeReadKeepsItsID(t *testing.T) {
+	k := thingKind(t)
+	f := newFakeThings()
+	f.async, f.failTask, f.broken = true, "no node fits", "/things/th-1"
+	state, _, err := k.create(t.Context(), f.serve(t), createPlan(k))
+	if err == nil || err.Error() != "task task-1 failed: no node fits" {
+		t.Fatalf("err = %v", err)
+	}
+	if !get(t, state, "id").Equal(str("th-1")) || !get(t, state, "name").Equal(str("box")) || !get(t, state, "state").IsNull() {
+		t.Fatalf("state = %s, want the plan with the id and nothing unknown", state)
+	}
+}
+
+func TestACreateCancelledWhileWaitingIsStillRecorded(t *testing.T) {
+	k := thingKind(t)
+	f := newFakeThings()
+	f.async, f.running = true, true
+	c := f.serve(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() {
+		for len(f.callLog()) == 0 || f.polls() < 2 {
+			time.Sleep(time.Millisecond)
+		}
+		cancel()
+	}()
+	state, _, err := k.create(ctx, c, createPlan(k))
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v", err)
+	}
+	if !get(t, state, "id").Equal(str("th-1")) || !get(t, state, "state").Equal(str("ready")) {
+		t.Fatalf("state = %s, want the thing read back despite the cancel", state)
+	}
+}
+
+func TestBodyPairsKeyedElementsByKey(t *testing.T) {
+	vm := builtKinds(t)["vm"]
+	disks := vm.root.Child("disks")
+	typ := disks.Elem.TFType().(tftypes.Object)
+	disk := func(set map[string]tftypes.Value) tftypes.Value {
+		v := map[string]tftypes.Value{}
+		for name, at := range typ.AttributeTypes {
+			v[name] = tftypes.NewValue(at, nil)
+		}
+		for k, x := range set {
+			v[k] = x
+		}
+		return tftypes.NewValue(typ, v)
+	}
+	list := func(v ...tftypes.Value) tftypes.Value { return tftypes.NewValue(tftypes.List{ElementType: typ}, v) }
+	cur := list(disk(map[string]tftypes.Value{"serial": str("a"), "id": str("d1")}), disk(map[string]tftypes.Value{"serial": str("b"), "id": str("d2")}))
+	plan := list(disk(map[string]tftypes.Value{"serial": str("b"), "id": unknownStr()}))
+	b, err := body([]model.Field{{Field: "disks", Attr: disks, Required: true}},
+		tftypes.NewValue(tftypes.Object{AttributeTypes: map[string]tftypes.Type{"disks": tftypes.List{ElementType: typ}}}, map[string]tftypes.Value{"disks": plan}),
+		tftypes.NewValue(tftypes.Object{AttributeTypes: map[string]tftypes.Type{"disks": tftypes.List{ElementType: typ}}}, map[string]tftypes.Value{"disks": cur}), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []any{map[string]any{"serial": "b", "id": "d2"}}; !reflect.DeepEqual(b["disks"], want) {
+		t.Fatalf("disks = %#v, want disk b with its own id", b["disks"])
 	}
 }

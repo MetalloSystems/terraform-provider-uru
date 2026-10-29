@@ -12,6 +12,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 )
 
@@ -230,4 +231,50 @@ func TestNewPanicsOnASpecWithoutItsResources(t *testing.T) {
 		}
 	}()
 	newProvider("test", []byte(`{"paths": {}}`))
+}
+
+// An import cannot read back a field only the create takes, so it is null in
+// the imported state. Setting it in the configuration then records it, with
+// no call to Uru, and never replaces the resource.
+func TestAnImportedThingIsNotReplacedForAFieldTheReadNeverReturns(t *testing.T) {
+	f := newFakeThings()
+	url := f.url(t)
+	thing := func(token string) string {
+		return `resource "uru_thing" "a" {
+  name  = "box"
+  token = "` + token + `"
+}`
+	}
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: thingFactories(t),
+		Steps: []resource.TestStep{
+			{Config: thingConfig(url, thing("t0k"))},
+			{Config: thingConfig(url, `removed {
+  from = uru_thing.a
+  lifecycle {
+    destroy = false
+  }
+}`)},
+			{
+				Config: thingConfig(url, `import {
+  to = uru_thing.a
+  id = "th-1"
+}
+`+thing("t0k")),
+				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
+					plancheck.ExpectResourceAction("uru_thing.a", plancheck.ResourceActionUpdate),
+				}},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("uru_thing.a", "id", "th-1"),
+					resource.TestCheckResourceAttr("uru_thing.a", "token", "t0k"),
+				),
+			},
+			{
+				Config: thingConfig(url, thing("other")),
+				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
+					plancheck.ExpectResourceAction("uru_thing.a", plancheck.ResourceActionReplace),
+				}},
+			},
+		},
+	})
 }

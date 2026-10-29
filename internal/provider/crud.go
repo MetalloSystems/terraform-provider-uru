@@ -28,13 +28,14 @@ func (k *kind) create(ctx context.Context, c *uru.Client, plan tftypes.Value) (t
 	if err == nil {
 		err = k.settle(ctx, c, id)
 	}
-	if err != nil {
-		state, _, _ := k.read(ctx, c, id, plan)
-		return state, nil, err
+	// Once Uru has the resource it goes in the state, even when the wait was
+	// cancelled, so Terraform never loses track of what it made.
+	state, rerr := k.readCreated(context.WithoutCancel(ctx), c, id, plan)
+	if err == nil {
+		err = rerr
 	}
-	state, err := k.readCreated(ctx, c, id, plan)
 	if err != nil {
-		return none, warnings, err
+		return state, warnings, err
 	}
 	state, more, err := k.update(ctx, c, id, plan, state)
 	return state, append(warnings, more...), err
@@ -71,12 +72,33 @@ func (k *kind) settle(ctx context.Context, c *uru.Client, id string) error {
 	})
 }
 
+// readCreated reads what a create made. When the read fails, the plan with
+// the id stands in for it, so the resource is still recorded.
 func (k *kind) readCreated(ctx context.Context, c *uru.Client, id string, plan tftypes.Value) (tftypes.Value, error) {
 	state, found, err := k.read(ctx, c, id, plan)
-	if err == nil && !found {
-		err = fmt.Errorf("%s %s was created, then could not be found", k.typeName(), id)
+	switch {
+	case err != nil:
+		return recorded(plan, id), err
+	case !found:
+		return state, fmt.Errorf("%s %s was created, then could not be found", k.typeName(), id)
 	}
-	return state, err
+	return state, nil
+}
+
+// recorded is plan with id set and every value it does not know made null,
+// as a state must hold only known values.
+func recorded(plan tftypes.Value, id string) tftypes.Value {
+	idPath := tftypes.NewAttributePath().WithAttributeName("id")
+	v, _ := tftypes.Transform(plan, func(p *tftypes.AttributePath, v tftypes.Value) (tftypes.Value, error) {
+		switch {
+		case p.Equal(idPath):
+			return tftypes.NewValue(tftypes.String, id), nil
+		case !v.IsKnown():
+			return tftypes.NewValue(v.Type(), nil), nil
+		}
+		return v, nil
+	})
+	return v
 }
 
 // created is the new resource's id, and the task creating it when the API
@@ -97,10 +119,11 @@ func (k *kind) created(res uru.Result) (id, task string, err error) {
 }
 
 // update calls each update operation that carries a field plan changes from
-// cur, then reads the result.
+// cur, then reads the result. A change no operation carries, a write-only
+// field set after an import, only reaches the state. On a failure the state
+// stays cur, so the next plan finds whatever is left to do.
 func (k *kind) update(ctx context.Context, c *uru.Client, id string, plan, cur tftypes.Value) (tftypes.Value, []string, error) {
 	var warnings []string
-	called := false
 	for i, req := range k.updateReqs {
 		fields := k.root.Writable(req)
 		if !changed(fields, plan, cur) {
@@ -110,13 +133,13 @@ func (k *kind) update(ctx context.Context, c *uru.Client, id string, plan, cur t
 		if err != nil {
 			return cur, warnings, err
 		}
-		warnings, called = append(warnings, w...), true
-	}
-	if !called {
-		return cur, nil, nil
+		warnings = append(warnings, w...)
 	}
 	state, _, err := k.read(ctx, c, id, plan)
-	return state, warnings, err
+	if err != nil {
+		return cur, warnings, err
+	}
+	return state, warnings, nil
 }
 
 func (k *kind) call(ctx context.Context, c *uru.Client, op operation, id string, fields []model.Field, plan, cur tftypes.Value) ([]string, error) {
@@ -150,7 +173,7 @@ func body(fields []model.Field, plan, cur tftypes.Value, all bool) (map[string]a
 		if !all && !sends(f, p, c) {
 			continue
 		}
-		v, ok, err := f.Attr.ToJSON(knownOr(p, c))
+		v, ok, err := f.Attr.ToJSON(f.Attr.Fill(p, c))
 		if err != nil {
 			return nil, err
 		}
@@ -165,13 +188,6 @@ func body(fields []model.Field, plan, cur tftypes.Value, all bool) (map[string]a
 // or plan changes it.
 func sends(f model.Field, plan, cur tftypes.Value) bool {
 	return f.Required || model.Differs(plan, cur)
-}
-
-func knownOr(v, fallback tftypes.Value) tftypes.Value {
-	if v.IsKnown() {
-		return v
-	}
-	return fallback
 }
 
 // read reads the resource, keeping from prior what the API never returns.
