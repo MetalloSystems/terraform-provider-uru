@@ -87,4 +87,4 @@ node_env="-v $root/$work:/work ${local_dir:+-v $local_dir:/state} -e CLOUDFLARE_
 	while read -r key file type; do
 		npx wrangler r2 object put "$3/$key" --file "/work/$file" --content-type "$type" $4 || exit 1
 	done </work/uploads' sh "$version" "$fpr" "$bucket" "$where"
-echo "published $version to $url ($bucket $where)"
+echo "published $version to bucket $bucket ($where)"
