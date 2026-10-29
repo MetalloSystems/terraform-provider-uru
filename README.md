@@ -6,7 +6,7 @@ Manages Uru with Terraform or OpenTofu. The provider signs in as a Uru service a
 
 - Each release is built from one Uru release and talks to that release line and its patch releases. Its CHANGELOG entry names the line.
 - This release has the provider configuration and the `uru_version` data source. Resources follow.
-- Docs: https://registry.metallo.systems/uru/latest/docs
+- Docs (after launch): https://registry.metallo.systems/uru/latest/docs
 
 ## Install
 
