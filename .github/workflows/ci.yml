@@ -1,6 +1,6 @@
 # A pull request regenerates docs/ and fails if it differs (drift), then
-# validates, tests the release scripts and runs the provider's and the registry
-# Worker's tests.
+# validates, tests the release scripts, runs the provider's and the registry
+# Worker's tests, and installs a signed release through the Worker.
 name: ci
 
 on:
@@ -35,3 +35,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Test the provider and the registry
         run: scripts/test.sh
+
+  # gpg is on GitHub's Ubuntu runners: scripts/test-registry.sh skips loudly
+  # where it is missing.
+  registry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install a signed release through the registry Worker with terraform and tofu
+        run: scripts/test-registry.sh

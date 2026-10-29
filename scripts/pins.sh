@@ -12,6 +12,9 @@ oasdiff_image=tufin/oasdiff:v1.33.0@sha256:6263a96dd2ef0726c54e21fea9b8e1607eac4
 node_image=node:24.11.1-trixie-slim@sha256:4623e8ac1eb5f35b0a91b85424283c1b97a416a77375dfa6a2e9bfb0b2c351c9
 # The Terraform the tests and tfplugindocs download and verify.
 terraform_version=1.17.0
+# The clients scripts/test-registry.sh installs the provider with.
+terraform_image=hashicorp/terraform:1.17.0@sha256:4d1b496a256f2989bccdb04b9104a4ede97234b10fba90259e173e905ec4fb58
+tofu_image=ghcr.io/opentofu/opentofu:1.13.2@sha256:25bdfbe87000b8a88d44c7ef0cca53381da95f6203f7aed1e8cf5b81ecbe18eb
 
 # The platforms each release is built for, as GOOS_GOARCH.
 platforms="darwin_amd64 darwin_arm64 linux_amd64 linux_arm64 windows_amd64 windows_arm64"

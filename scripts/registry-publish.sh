@@ -17,8 +17,8 @@
 #   GH_TOKEN               token that can read the GitHub Release
 #   URU_REGISTRY_URL       the registry (default https://registry.metallo.systems)
 #   URU_REGISTRY_BUCKET    the bucket (default uru-registry)
-#   URU_REGISTRY_LOCAL     1: upload to wrangler's local bucket in registry/.wrangler,
-#                          from the files in URU_REGISTRY_DIST, for `wrangler dev`
+#   URU_REGISTRY_LOCAL     a directory: upload to a local bucket kept there, from
+#                          the files in URU_REGISTRY_DIST, for `wrangler dev --persist-to`
 #
 # Needs docker, gpg and the gh CLI.
 set -eu
@@ -33,10 +33,12 @@ tag=v$version
 url=${URU_REGISTRY_URL:-https://registry.metallo.systems}
 bucket=${URU_REGISTRY_BUCKET:-uru-registry}
 prefix=providers/metallo/uru/$version
-local=${URU_REGISTRY_LOCAL:-}
+local_dir=${URU_REGISTRY_LOCAL:-}
 
-if [ "$local" = 1 ]; then
-	where="--local --persist-to /registry/.wrangler/state"
+if [ -n "$local_dir" ]; then
+	mkdir -p "$local_dir"
+	local_dir=$(cd "$local_dir" && pwd)
+	where="--local --persist-to /state"
 else
 	where=--remote
 	if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
@@ -53,7 +55,7 @@ mkdir -p .cache
 work=$(mktemp -d .cache/registry.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/files" "$work/docs"
-if [ "$local" = 1 ]; then
+if [ -n "$local_dir" ]; then
 	cp "${URU_REGISTRY_DIST:?}"/* "$work/files/"
 	cp -R docs/. "$work/docs/"
 else
@@ -80,7 +82,7 @@ done >"$work/uploads"
 done >>"$work/uploads"
 echo "$prefix/release.json release.json application/json" >>"$work/uploads"
 
-node_env="-v $root/$work:/work -e CLOUDFLARE_API_TOKEN -e CLOUDFLARE_ACCOUNT_ID" run_node sh -c '
+node_env="-v $root/$work:/work ${local_dir:+-v $local_dir:/state} -e CLOUDFLARE_API_TOKEN -e CLOUDFLARE_ACCOUNT_ID" run_node sh -c '
 	node src/release-json.js "$1" /work/files "$2" /work/signing-key.asc >/work/release.json &&
 	while read -r key file type; do
 		npx wrangler r2 object put "$3/$key" --file "/work/$file" --content-type "$type" $4 || exit 1
