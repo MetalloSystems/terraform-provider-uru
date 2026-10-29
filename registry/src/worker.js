@@ -95,22 +95,111 @@ async function file(bucket, key) {
 
 async function docs(type, wanted, page, bucket) {
   const prefix = `providers/${DOCS_NAMESPACE}/${type}`;
-  const version = wanted === "latest" ? latest(await listReleases(bucket, prefix)) : wanted;
+  const newest = latest(await listReleases(bucket, prefix));
+  const version = wanted === "latest" ? newest : wanted;
   if (!version) return null;
   const object = await bucket.get(`${prefix}/${version}/docs/${page}.md`);
   if (!object) return null;
   const pages = await listDocs(bucket, `${prefix}/${version}/docs/`);
   const body = marked.parse(stripFrontMatter(await object.text()));
-  const nav = pages
-    .map((p) => `<li><a href="/${type}/${version}/docs${p === "index" ? "" : `/${p}`}">${p}</a></li>`)
+  const html = docsPage({ type, version, newest, page, pages, body });
+  return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+}
+
+// The folders tfplugindocs writes pages into, in the order the page list shows
+// them. Any other folder follows, by name.
+const DOCS_GROUPS = { resources: "Resources", "data-sources": "Data Sources" };
+
+// The page list: the provider's own page, then one group per folder.
+function docsGroups(type, pages) {
+  const groups = new Map();
+  for (const p of pages.filter((p) => p !== "index")) {
+    const cut = p.lastIndexOf("/");
+    const folder = p.slice(0, Math.max(cut, 0));
+    const name = p.slice(cut + 1);
+    if (!groups.has(folder)) groups.set(folder, []);
+    groups.get(folder).push({ page: p, label: folder in DOCS_GROUPS ? `${type}_${name}` : name });
+  }
+  const order = Object.keys(DOCS_GROUPS);
+  const rank = (folder) => (order.includes(folder) ? order.indexOf(folder) : order.length);
+  return [...groups]
+    .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
+    .map(([folder, links]) => ({ title: DOCS_GROUPS[folder] ?? folder, links }));
+}
+
+function docsPage({ type, version, newest, page, pages, body }) {
+  const base = `/${encodeURIComponent(type)}/${encodeURIComponent(version)}/docs`;
+  const link = ({ page: p, label }) => {
+    const href = p === "index" ? base : `${base}/${p.split("/").map(encodeURIComponent).join("/")}`;
+    const current = p === page ? ' aria-current="page"' : "";
+    return `<a href="${href}"${current} class="block truncate rounded-md px-2 py-1.5 text-sm text-foreground/80 hover:bg-muted hover:text-foreground aria-[current=page]:bg-primary/10 aria-[current=page]:font-medium aria-[current=page]:text-primary">${escapeHTML(label)}</a>`;
+  };
+  const groups = docsGroups(type, pages)
+    .map(
+      ({ title, links }) =>
+        `<h2 class="mt-6 mb-1 px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">${escapeHTML(title)}</h2>` +
+        `<ul>${links.map((l) => `<li>${link(l)}</li>`).join("")}</ul>`,
+    )
     .join("");
-  const html = `<!doctype html>
+  const latestHref = `/${encodeURIComponent(type)}/latest/docs`;
+  let status = "";
+  if (version === newest) {
+    status = '<span class="rounded-md bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">latest</span>';
+  } else if (newest) {
+    status = `<a href="${latestHref}" class="text-sm text-primary underline-offset-2 hover:underline">Go to the latest version</a>`;
+  }
+  const label = page === "index" ? "Provider" : page.slice(page.lastIndexOf("/") + 1);
+  return `<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${type} ${version}</title></head>
-<body><nav><ul>${nav}</ul></nav><main>${body}</main></body>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHTML(label)} | ${escapeHTML(type)} ${escapeHTML(version)}</title>
+<script>${THEME_SCRIPT}</script>
+<link rel="stylesheet" href="${STYLESHEET}">
+<link rel="icon" href="${FAVICON}" type="image/svg+xml">
+</head>
+<body class="min-h-svh antialiased">
+<header class="sticky top-0 z-10 border-b bg-card">
+<div class="mx-auto flex h-14 max-w-7xl items-center gap-3 px-4">
+<label for="docs-nav" class="-ml-2 flex size-9 cursor-pointer items-center justify-center rounded-md hover:bg-muted md:hidden">${MENU_ICON}<span class="sr-only">Pages</span></label>
+<a href="${latestHref}" class="font-semibold tracking-tight">Uru Terraform Provider</a>
+<span class="rounded-md border px-2 py-0.5 font-mono text-xs">${escapeHTML(version)}</span>
+${status}
+</div>
+</header>
+<div class="mx-auto max-w-7xl md:grid md:grid-cols-[16rem_minmax(0,1fr)] md:gap-10 md:px-4">
+<input type="checkbox" id="docs-nav" class="peer sr-only">
+<nav aria-label="Pages" class="scroll-thin hidden border-b bg-card px-4 py-4 peer-checked:block md:sticky md:top-14 md:block md:h-[calc(100svh-3.5rem)] md:overflow-y-auto md:border-b-0 md:bg-transparent md:px-0 md:py-8">
+${link({ page: "index", label: "Provider" })}
+${groups}
+</nav>
+<main class="min-w-0 px-4 py-8 md:px-0">
+<article class="docs-content max-w-3xl">${body}</article>
+</main>
+</div>
+</body>
 </html>
 `;
-  return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+}
+
+// Served by Workers Static Assets from what npm run build writes to dist/.
+const STYLESHEET = "/assets/docs.css";
+const FAVICON = "/assets/favicon.svg";
+
+// The design system's dark theme hangs on a .dark class, so the page follows
+// the reader's system preference by setting it before the first paint.
+const THEME_SCRIPT =
+  'const m=matchMedia("(prefers-color-scheme: dark)"),s=()=>document.documentElement.classList.toggle("dark",m.matches);s();m.addEventListener("change",s);';
+
+// lucide's menu icon.
+const MENU_ICON =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/></svg>';
+
+const HTML_ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+
+function escapeHTML(s) {
+  return s.replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
 }
 
 // tfplugindocs puts YAML front matter on each page for the public registries.

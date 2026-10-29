@@ -12,7 +12,8 @@
 # The key lives in a GNUPGHOME of this run's own and is deleted at the end. It
 # is a fixture and signs nothing else. It has a passphrase, as the release key
 # does, so signing goes through GPG_PASSPHRASE the way a release does. Without
-# gpg the test says so and exits 0 without testing. Needs docker.
+# gpg the test says so and exits 0 without testing. Needs docker, and
+# NODE_AUTH_TOKEN for the Worker's dev dependencies (scripts/pins.sh, run_node).
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -98,12 +99,12 @@ for want in "$prefix/terraform-provider-uru_${version}_linux_amd64.zip applicati
 	"$prefix/docs/index.md text/markdown" "$prefix/release.json application/json"; do
 	grep -Fqx "$want" "$tmp/mirror/index" || fail "the bucket lacks $want: $(cat "$tmp/mirror/index")"
 done
-node_env="-v $tmp/state:/state -v $tmp/mirror:/mirror" run_node sh -c '
+node_dev=1 node_env="-v $tmp/state:/state -v $tmp/mirror:/mirror" run_node sh -c '
 	while read -r key type; do
 		npx wrangler r2 object put "uru-registry/$key" --file "/mirror/files/$key" --content-type "$type" --local --persist-to /state >/dev/null || exit 1
 	done </mirror/index'
 
-node_env="-d --name $worker --network $net --network-alias registry -v $tmp/state:/state" \
+node_dev=1 node_env="-d --name $worker --network $net --network-alias registry -v $tmp/state:/state" \
 	run_node npx wrangler dev --ip 0.0.0.0 --port 8787 --persist-to /state \
 	--local-upstream registry:8787 --upstream-protocol http >/dev/null
 
@@ -167,4 +168,7 @@ install tofu "$tofu_image"
 docs=$(fetch http://registry:8787/uru/latest/docs) || fail "the docs page failed"
 printf '%s\n' "$docs" | grep -q "<h1>Uru Provider</h1>" || fail "the docs page lacks the provider's heading"
 printf '%s\n' "$docs" | grep -q "/uru/$version/docs/data-sources/version" || fail "the docs page lacks the data source's link"
+printf '%s\n' "$docs" | grep -q 'href="/assets/docs.css"' || fail "the docs page lacks its stylesheet"
+fetch http://registry:8787/assets/docs.css | grep -q -- "--background" || fail "the Worker does not serve the docs stylesheet"
+fetch http://registry:8787/assets/files/inter-latin-wght-normal.woff2 >/dev/null || fail "the Worker does not serve the docs font"
 echo REGISTRY_INSTALL_OK
