@@ -323,3 +323,11 @@ func TestToJSONSendsABoolean(t *testing.T) {
 		t.Fatalf("err = %v, want the cause wrapped and named", err)
 	}
 }
+
+func TestFromJSONClearsAFieldTheReadReturnsNull(t *testing.T) {
+	a := &Attr{Name: "folder_id", Type: "string", Read: true}
+	got, err := a.FromJSON(nil, s("f-1"))
+	if err != nil || !got.Equal(nullOf(tftypes.String)) {
+		t.Fatalf("FromJSON(null) with prior f-1 = %s, %v, want null", got, err)
+	}
+}

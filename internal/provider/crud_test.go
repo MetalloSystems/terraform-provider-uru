@@ -110,7 +110,7 @@ func TestCreateReportsARefusal(t *testing.T) {
 	f.refuse = "name must not be empty"
 	state, _, err := k.create(t.Context(), c, plan)
 	var apiErr *uru.APIError
-	if !errors.As(err, &apiErr) || apiErr.Message != "name must not be empty" || !state.IsNull() {
+	if !errors.As(err, &apiErr) || apiErr.Message != "name must not be empty" || !state.Equal(tftypes.NewValue(k.root.TFType(), nil)) {
 		t.Fatalf("state %s, err %v", state, err)
 	}
 }
@@ -386,7 +386,8 @@ func TestLookupReportsAFailedList(t *testing.T) {
 	f := newFakeThings()
 	c := f.serve(t)
 	f.garbled = "/things"
-	if _, err := k.lookup(t.Context(), c, "", "box"); err == nil || !strings.HasPrefix(err.Error(), "decode GET /things: ") {
+	var typeErr *json.UnmarshalTypeError
+	if _, err := k.lookup(t.Context(), c, "", "box"); !errors.As(err, &typeErr) || !strings.HasPrefix(err.Error(), "decode GET /things: ") {
 		t.Fatalf("err = %v", err)
 	}
 	f.garbled, f.broken = "", "/things"
@@ -451,5 +452,64 @@ func TestADatastoreIsReadyOnceEveryNodeReportedIt(t *testing.T) {
 		if got := ready(v); got != tc.want {
 			t.Errorf("%s: ready = %v, want %v", name, got, tc.want)
 		}
+	}
+}
+
+func TestCreateWithAnOKTaskWarnsOfNothing(t *testing.T) {
+	k := thingKind(t)
+	f := newFakeThings()
+	f.async = true
+	_, warnings, err := k.create(t.Context(), f.serve(t), createPlan(k))
+	if err != nil || warnings != nil {
+		t.Fatalf("warnings %q, err %v", warnings, err)
+	}
+}
+
+func TestCreateKeepsTheTaskWarningWhenItCannotReadBack(t *testing.T) {
+	k := thingKind(t)
+	f := newFakeThings()
+	f.async, f.warning, f.vanish = true, "slow disk", true
+	state, warnings, err := k.create(t.Context(), f.serve(t), createPlan(k))
+	if err == nil || !slices.Equal(warnings, []string{"slow disk"}) || !state.Equal(tftypes.NewValue(k.root.TFType(), nil)) {
+		t.Fatalf("state %s, warnings %q, err %v", state, warnings, err)
+	}
+}
+
+func TestCreateReportsAFailedFollowUpCall(t *testing.T) {
+	k := thingKind(t)
+	f := newFakeThings()
+	f.refuseLabel = "labels are locked"
+	state, _, err := k.create(t.Context(), f.serve(t), createPlan(k))
+	if err == nil || err.Error() != "PUT /api/v1/things/th-1/label: 409: labels are locked" {
+		t.Fatalf("err = %v", err)
+	}
+	if !get(t, state, "id").Equal(str("th-1")) {
+		t.Fatalf("state = %s, want the created thing kept", state)
+	}
+}
+
+func TestSettleReportsAnAnswerWithoutData(t *testing.T) {
+	k := thingKind(t)
+	f := newFakeThings()
+	c := f.serve(t)
+	if _, _, err := k.create(t.Context(), c, createPlan(k)); err != nil {
+		t.Fatal(err)
+	}
+	f.empty = "/things/th-1"
+	if err := k.settle(t.Context(), c, "th-1"); err == nil || err.Error() != "EOF" {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestReadCreatedPassesOnTheReadError(t *testing.T) {
+	k := thingKind(t)
+	f := newFakeThings()
+	c := f.serve(t)
+	if _, _, err := k.create(t.Context(), c, createPlan(k)); err != nil {
+		t.Fatal(err)
+	}
+	f.broken = "/things/th-1"
+	if _, err := k.readCreated(t.Context(), c, "th-1", createPlan(k)); err == nil || err.Error() != "GET /api/v1/things/th-1: 500: database is down" {
+		t.Fatalf("err = %v", err)
 	}
 }

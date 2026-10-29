@@ -145,7 +145,7 @@ func Get(v tftypes.Value, name string) tftypes.Value {
 }
 
 func isEmptyList(v tftypes.Value) bool {
-	return !v.IsNull() && v.IsKnown() && len(elems(v)) == 0
+	return !v.IsNull() && v.IsKnown() && v.Type().Is(tftypes.List{}) && len(elems(v)) == 0
 }
 
 // known is v, or a null of type t when v is missing or unknown.

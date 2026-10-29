@@ -97,6 +97,8 @@ type fakeThings struct {
 	// broken answers GET of that path with 500, garbled with data that is
 	// not what the spec says.
 	broken, garbled string
+	// empty answers GET of that path with no data, refuseLabel every label.
+	empty, refuseLabel string
 	// pending is how many reads a new thing answers with state pending.
 	pending int
 	calls   []string
@@ -145,6 +147,15 @@ func (f *fakeThings) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodGet && r.URL.Path == "/api/v1"+f.garbled {
 		_, _ = w.Write([]byte(`{"data":{"not":"a list"}}`))
+		return
+	}
+	if r.Method == http.MethodGet && r.URL.Path == "/api/v1"+f.empty {
+		_, _ = w.Write([]byte(`{}`))
+		return
+	}
+	if r.Method == http.MethodPut && f.refuseLabel != "" {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"error":"` + f.refuseLabel + `"}`))
 		return
 	}
 	if r.Method == http.MethodGet && r.URL.Path == "/api/v1"+f.broken {

@@ -220,3 +220,20 @@ func TestAnyTypeCarriesItsDescriptionAndFlags(t *testing.T) {
 		t.Errorf("data source attributes = %+v", dattrs)
 	}
 }
+
+func TestNestedObjectsKeepNoComputedIDAndLookUpByNothing(t *testing.T) {
+	ks := builtKinds(t)
+	outbound := resourceSchema(ks["network"]).Attributes["outbound"].(schema.SingleNestedAttribute).Attributes
+	router := outbound["router"].(schema.SingleNestedAttribute).Attributes
+	if mods := router["id"].(schema.StringAttribute).PlanModifiers; len(mods) != 0 {
+		t.Fatalf("outbound.router.id has %d plan modifiers, want none", len(mods))
+	}
+	dsOutbound := dataSourceSchema(ks["network"]).Attributes["outbound"].(dschema.SingleNestedAttribute).Attributes
+	if dsOutbound["router"].(dschema.SingleNestedAttribute).Attributes["name"].IsOptional() {
+		t.Fatal("outbound.router.name looks nothing up")
+	}
+	networks := dataSourceSchema(ks["router"]).Attributes["networks"]
+	if networks.GetDescription() == "" || networks.GetDescription() != resourceSchema(ks["router"]).Attributes["networks"].GetDescription() {
+		t.Fatalf("networks description = %q", networks.GetDescription())
+	}
+}

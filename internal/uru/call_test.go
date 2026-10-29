@@ -141,7 +141,10 @@ func TestWaitTaskReportsAFailedTask(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, _ := tasks(t, body)
-			_, err := c.WaitTask(t.Context(), "t1")
+			task, err := c.WaitTask(t.Context(), "t1")
+			if task.ID != "t1" || task.Status == "" {
+				t.Fatalf("task = %+v, want the failed task returned", task)
+			}
 			var failed *TaskError
 			if !errors.As(err, &failed) || failed.ID != "t1" {
 				t.Fatalf("err = %v, want a *TaskError for t1", err)
