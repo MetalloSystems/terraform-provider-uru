@@ -181,9 +181,15 @@ if out=$(cd "$rerun" && scripts/release.sh 0.5.2 2>&1); then fail "a rerun of an
 printf '%s\n' "$out" | grep -Fq "v0.5.2 is not tagged" || fail "an untagged rerun should say so: $out"
 
 # The registry is the only way to install the provider while the repository is
-# private, so a release without Cloudflare credentials fails.
-if out=$(env -u CLOUDFLARE_API_TOKEN -u CLOUDFLARE_ACCOUNT_ID "$root/scripts/registry-publish.sh" 0.6.0 2>&1); then
-	fail "registry-publish.sh without Cloudflare credentials should fail"
-fi
-printf '%s\n' "$out" | grep -Fq "CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set" || fail "registry-publish.sh should name the missing credentials: $out"
+# private, so a release without the R2 credentials fails.
+for missing in ACCESS_KEY_ID SECRET_ACCESS_KEY S3_API_ENDPOINT; do
+	if out=$(
+		export ACCESS_KEY_ID=key SECRET_ACCESS_KEY=secret S3_API_ENDPOINT=https://s3.invalid
+		unset "$missing"
+		"$root/scripts/registry-publish.sh" 0.6.0 2>&1
+	); then
+		fail "registry-publish.sh without $missing should fail"
+	fi
+	printf '%s\n' "$out" | grep -Fq "ACCESS_KEY_ID, SECRET_ACCESS_KEY or S3_API_ENDPOINT is not set" || fail "registry-publish.sh should name the missing credentials: $out"
+done
 echo RELEASE_SCRIPTS_OK

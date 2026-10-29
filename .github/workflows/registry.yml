@@ -1,10 +1,9 @@
 # Tests and deploys the registry Worker (registry/) to registry.metallo.systems
 # when it changes on main. Without the Cloudflare secrets the deploy fails.
 #
-#   secrets  CLOUDFLARE_API_TOKEN   the registry's token, shared with release.yml:
+#   secrets  CLOUDFLARE_API_TOKEN   the Worker's deploy token (release.yml uploads
+#                                   with R2 credentials of its own):
 #                                     Workers Scripts Write on the account
-#                                     Workers R2 Storage Bucket Item Write on the
-#                                       bucket uru-registry, for release.yml's uploads
 #                                     for the Custom Domain registry.metallo.systems,
 #                                       Workers Routes Edit and DNS Edit on the
 #                                       metallo.systems zone, as uru's storybook.yml
