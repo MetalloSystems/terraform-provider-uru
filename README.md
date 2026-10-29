@@ -80,6 +80,13 @@ Not done while this repository is private. The GitHub Releases already have the 
 
 Users can then also use the public source address, `metallosystems/uru` (the registries name a namespace after the GitHub organization).
 
+## Tests
+
+- `scripts/test.sh`: the provider's tests, which drive a real Terraform against a fake control plane, and the registry Worker's tests.
+- `scripts/test-release.sh`: the release scripts.
+- `scripts/test-registry.sh`: builds a release, signs it with a throwaway key, serves it from the Worker under `wrangler dev`, and installs it with `terraform init` and `tofu init`. Needs gpg.
+- `scripts/acceptance.sh`: the acceptance tests against a running control plane, as a service account (`URU_URL`, `URU_CLIENT_ID`, `URU_CLIENT_SECRET`).
+
 ## Generated, not edited
 
 `docs/` is generated from the provider's schema and `examples/` by `scripts/generate.sh` and is never edited by hand. `spec/` is pushed by Uru. See CONTRIBUTING.md.
