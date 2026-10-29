@@ -22,6 +22,9 @@ function bucket(objects) {
         },
       };
     },
+    async head(key) {
+      return key in objects ? { key } : null;
+    },
     async list({ prefix, delimiter, cursor }) {
       const keys = Object.keys(objects).filter((k) => k.startsWith(prefix)).sort();
       const prefixes = new Set();
@@ -182,7 +185,7 @@ test("the page list starts with the provider, then resources, then data sources,
 });
 
 test("the page list marks the page shown, and only that one", async () => {
-  const html = await (await get("/uru/0.6.0/docs/resources/vm")).text();
+  const html = (await (await get("/uru/0.6.0/docs/resources/vm")).text()).match(/<nav[^>]*>[\s\S]*?<\/nav>/)[0];
   assert.deepEqual([...html.matchAll(/<a href="([^"]*)"[^>]*aria-current="page"/g)].map((m) => m[1]), [
     "/uru/0.6.0/docs/resources/vm",
   ]);
@@ -197,7 +200,7 @@ test("a page shows its version and says when it is the latest", async () => {
 test("another version's page links to the latest docs", async () => {
   const html = await (await get("/uru/0.7.0-rc.1/docs")).text();
   assert.match(html, />0.7.0-rc.1</);
-  assert.doesNotMatch(html, />latest</);
+  assert.doesNotMatch(html.replace(/<details[\s\S]*?<\/details>/, ""), />latest</);
   assert.match(html, /<a href="\/uru\/latest\/docs"[^>]*>[^<]*latest version/i);
 });
 
@@ -268,4 +271,86 @@ test("the phone menu toggle shows its focus, is no tab stop at desktop width, an
   const nav = html.match(/<nav aria-label="Pages" class="([^"]*)"/)[1].split(" ");
   assert.ok(nav.includes("group-has-[#docs-nav:checked]:block"));
   assert.ok(!nav.some((c) => c.startsWith("peer-checked")));
+});
+
+// The version picker's items, in the order it draws them: each one's href, its
+// text, whether it is marked current and whether it says latest.
+function versionItems(html) {
+  const menu = html.match(/<details id="docs-versions"[^>]*>([\s\S]*?)<\/details>/);
+  assert.ok(menu, "the page has a version picker");
+  return [...menu[1].matchAll(/<a href="([^"]*)"([^>]*)>([\s\S]*?)<\/a>/g)].map(([, href, attrs, inner]) => ({
+    href,
+    version: inner.match(/<span class="[^"]*font-mono[^"]*">([^<]*)<\/span>/)[1],
+    current: attrs.includes('aria-current="page"'),
+    latest: />latest</.test(inner),
+  }));
+}
+
+test("the version picker lists every released version, newest line first, finals before release candidates", async () => {
+  const objs = {};
+  for (const v of ["0.5.0", "0.6.0", "0.6.1-rc.1", "0.6.1", "0.6.2-rc.1", "0.6.2-rc.2", "0.7.0-rc.1"]) {
+    objs[`${p}/${v}/release.json`] = release(v);
+    objs[`${p}/${v}/docs/index.md`] = `# ${v}`;
+  }
+  objs[`${p}/0.9.0/docs/index.md`] = "# not released yet";
+  const html = await (await get("/uru/0.6.0/docs", objs)).text();
+  assert.deepEqual(
+    versionItems(html).map((i) => i.version),
+    ["0.7.0-rc.1", "0.6.1", "0.6.0", "0.6.2-rc.2", "0.6.2-rc.1", "0.6.1-rc.1", "0.5.0"],
+  );
+});
+
+test("the version picker marks the version shown and the latest one", async () => {
+  const objs = { ...objects, [`${p}/0.5.0/docs/index.md`]: "# 0.5" };
+  const items = versionItems(await (await get("/uru/0.5.0/docs", objs)).text());
+  assert.deepEqual(items.filter((i) => i.current).map((i) => i.version), ["0.5.0"]);
+  assert.deepEqual(items.filter((i) => i.latest).map((i) => i.version), ["0.6.0"]);
+});
+
+test("the version picker of the latest docs marks the newest final release as shown", async () => {
+  const items = versionItems(await (await get("/uru/latest/docs")).text());
+  assert.deepEqual(items.filter((i) => i.current).map((i) => i.version), ["0.6.0"]);
+});
+
+test("the version picker keeps the page shown, or links a version's index when it lacks that page", async () => {
+  const objs = { ...objects, [`${p}/0.5.0/docs/index.md`]: "# 0.5", [`${p}/0.5.0/docs/resources/vm.md`]: "# 0.5 vm" };
+  const items = versionItems(await (await get("/uru/0.6.0/docs/resources/vm", objs)).text());
+  assert.deepEqual(
+    items.map((i) => i.href),
+    ["/uru/0.7.0-rc.1/docs", "/uru/0.6.0/docs/resources/vm", "/uru/0.6.0-rc.1/docs", "/uru/0.5.0/docs/resources/vm"],
+  );
+});
+
+test("the version picker escapes version strings", async () => {
+  const evil = '1.0.0-rc.1"><img src=x onerror=alert(1)>';
+  const objs = {
+    [`${p}/0.6.0/release.json`]: release("0.6.0"),
+    [`${p}/0.6.0/docs/index.md`]: "# uru Provider",
+    [`${p}/${evil}/release.json`]: release(evil),
+  };
+  const html = await (await get("/uru/0.6.0/docs", objs)).text();
+  assert.doesNotMatch(html, /<img/);
+  const item = versionItems(html).find((i) => i.version !== "0.6.0");
+  assert.equal(item.version, "1.0.0-rc.1&quot;&gt;&lt;img src=x onerror=alert(1)&gt;");
+  assert.equal(item.href, `/uru/${encodeURIComponent(evil)}/docs`);
+});
+
+test("the version picker opens from a labelled button with a focus ring, and Escape closes it", async () => {
+  const html = await (await get("/uru/0.6.0/docs")).text();
+  const summary = html.match(/<summary([^>]*)>([\s\S]*?)<\/summary>/);
+  assert.ok(summary, "the picker opens from a summary");
+  assert.match(summary[1], /aria-label="Version 0\.6\.0, choose another"/);
+  assert.match(summary[1], /focus-visible:ring-3/);
+  assert.match(summary[2], /<svg[^>]*aria-hidden="true"/);
+  assert.match(html, /<script>[^<]*'Escape'[^<]*<\/script>\s*<\/body>/);
+});
+
+test("at phone width the header keeps the title on one line and leaves the latest marker to the picker", async () => {
+  for (const path of ["/uru/0.6.0/docs", "/uru/0.7.0-rc.1/docs"]) {
+    const header = (await (await get(path)).text()).match(/<header[^>]*>([\s\S]*?)<\/header>/)[1];
+    const title = header.match(/<a href="\/uru\/latest\/docs" class="([^"]*)">Uru Terraform Provider</)[1].split(" ");
+    assert.ok(title.includes("whitespace-nowrap"));
+    const status = header.replace(/<details[\s\S]*?<\/details>/, "").match(/<(?:span|a) [^>]*class="([^"]*)"[^>]*>(?:latest|Go to the latest version)</)[1].split(" ");
+    assert.ok(status.includes("hidden") && status.includes("sm:inline-flex"), path);
+  }
 });

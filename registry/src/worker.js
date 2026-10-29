@@ -95,14 +95,21 @@ async function file(bucket, key) {
 
 async function docs(type, wanted, page, bucket) {
   const prefix = `providers/${DOCS_NAMESPACE}/${type}`;
-  const newest = latest(await listReleases(bucket, prefix));
+  const releases = await listReleases(bucket, prefix);
+  const newest = latest(releases);
   const version = wanted === "latest" ? newest : wanted;
   if (!version) return null;
   const object = await bucket.get(`${prefix}/${version}/docs/${page}.md`);
   if (!object) return null;
   const pages = await listDocs(bucket, `${prefix}/${version}/docs/`);
   const body = marked.parse(stripFrontMatter(await object.text()));
-  const html = docsPage({ type, version, newest, page, pages, body });
+  const versions = await Promise.all(
+    pickerOrder(releases.map((r) => r.version)).map(async (v) => {
+      const has = v === version || page === "index" || (await bucket.head(`${prefix}/${v}/docs/${page}.md`));
+      return { version: v, href: docsHref(type, v, has ? page : "index") };
+    }),
+  );
+  const html = docsPage({ type, version, newest, page, pages, versions, body });
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
 }
 
@@ -127,10 +134,42 @@ function docsGroups(type, pages) {
     .map(([folder, links]) => ({ title: DOCS_GROUPS[folder] ?? folder, links }));
 }
 
-function docsPage({ type, version, newest, page, pages, body }) {
+// The version picker's order: newest MAJOR.MINOR line first, and in each line
+// its final releases before its release candidates, each newest first.
+function pickerOrder(versions) {
+  const line = (v) => `${v.split(".").slice(0, 2).join(".")}.0`;
+  const rc = (v) => Number(v.includes("-"));
+  return [...versions].sort((a, b) => compareVersions(line(b), line(a)) || rc(a) - rc(b) || compareVersions(b, a));
+}
+
+function docsHref(type, version, page) {
   const base = `/${encodeURIComponent(type)}/${encodeURIComponent(version)}/docs`;
+  return page === "index" ? base : `${base}/${page.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+// The design system's dropdown menu, drawn as a disclosure: its trigger is the
+// select trigger's look, its items the menu items' with the select's check.
+function versionPicker(version, newest, versions) {
+  const items = versions
+    .map((v) => {
+      const current = v.version === version ? ' aria-current="page"' : "";
+      const tag = v.version === newest ? `<span class="inline-flex ${LATEST_TAG}">latest</span>` : "";
+      const check = v.version === version ? CHECK_ICON : "";
+      return `<li><a href="${v.href}"${current} class="relative flex items-center gap-2.5 rounded-2xl py-2 pr-8 pl-3 text-sm font-medium outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground"><span class="truncate font-mono">${escapeHTML(v.version)}</span>${tag}<span class="absolute end-2 flex size-3.5 items-center justify-center">${check}</span></a></li>`;
+    })
+    .join("");
+  return `<details id="docs-versions" class="group/versions relative">
+<summary aria-label="Version ${escapeHTML(version)}, choose another" class="flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-3xl border border-transparent bg-input/50 px-3 font-mono text-xs outline-none transition-[color,box-shadow,background-color] hover:bg-input focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 [&::-webkit-details-marker]:hidden">${escapeHTML(version)}${CHEVRON_ICON}</summary>
+<div class="scroll-thin absolute top-full right-0 z-20 mt-1 max-h-[calc(100svh-4.5rem)] w-60 overflow-y-auto rounded-3xl bg-popover p-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/5 sm:right-auto sm:left-0 dark:ring-foreground/10">
+<p id="docs-versions-label" class="px-3 py-2.5 text-xs text-muted-foreground">Versions</p>
+<ul aria-labelledby="docs-versions-label">${items}</ul>
+</div>
+</details>`;
+}
+
+function docsPage({ type, version, newest, page, pages, versions, body }) {
   const link = ({ page: p, label }) => {
-    const href = p === "index" ? base : `${base}/${p.split("/").map(encodeURIComponent).join("/")}`;
+    const href = docsHref(type, version, p);
     const current = p === page ? ' aria-current="page"' : "";
     return `<a href="${href}"${current} class="block truncate rounded-md px-2 py-1.5 text-sm text-foreground/80 hover:bg-muted hover:text-foreground aria-[current=page]:bg-primary/10 aria-[current=page]:font-medium aria-[current=page]:text-primary">${escapeHTML(label)}</a>`;
   };
@@ -144,9 +183,9 @@ function docsPage({ type, version, newest, page, pages, body }) {
   const latestHref = `/${encodeURIComponent(type)}/latest/docs`;
   let status = "";
   if (version === newest) {
-    status = '<span class="rounded-md bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">latest</span>';
+    status = `<span class="hidden sm:inline-flex ${LATEST_TAG}">latest</span>`;
   } else if (newest) {
-    status = `<a href="${latestHref}" class="text-sm text-primary underline-offset-2 hover:underline">Go to the latest version</a>`;
+    status = `<a href="${latestHref}" class="hidden text-sm text-primary underline-offset-2 hover:underline sm:inline-flex">Go to the latest version</a>`;
   }
   const label = page === "index" ? "Provider" : page.slice(page.lastIndexOf("/") + 1);
   return `<!doctype html>
@@ -164,8 +203,8 @@ function docsPage({ type, version, newest, page, pages, body }) {
 <div class="mx-auto flex h-14 max-w-7xl items-center gap-3 px-4">
 <input type="checkbox" id="docs-nav" class="peer sr-only md:hidden">
 <label for="docs-nav" class="-ml-2 flex size-9 cursor-pointer items-center justify-center rounded-md hover:bg-muted peer-focus-visible:ring-2 peer-focus-visible:ring-ring md:hidden">${MENU_ICON}<span class="sr-only">Pages</span></label>
-<a href="${latestHref}" class="font-semibold tracking-tight">Uru Terraform Provider</a>
-<span class="rounded-md border px-2 py-0.5 font-mono text-xs">${escapeHTML(version)}</span>
+<a href="${latestHref}" class="font-semibold tracking-tight whitespace-nowrap">Uru Terraform Provider</a>
+${versionPicker(version, newest, versions)}
 ${status}
 </div>
 </header>
@@ -178,6 +217,7 @@ ${groups}
 <article class="docs-content max-w-3xl">${body}</article>
 </main>
 </div>
+<script>${PICKER_SCRIPT}</script>
 </body>
 </html>
 `;
@@ -195,6 +235,20 @@ const THEME_SCRIPT =
 // lucide's menu icon.
 const MENU_ICON =
   '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/></svg>';
+
+// lucide's chevron-down and check icons.
+const CHEVRON_ICON =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="pointer-events-none size-4 shrink-0 text-muted-foreground transition-transform group-open/versions:rotate-180"><path d="m6 9 6 6 6-6"/></svg>';
+const CHECK_ICON =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="size-4"><path d="M20 6 9 17l-5-5"/></svg>';
+
+// The design system's badge, in the primary tint the active page link uses.
+const LATEST_TAG = "h-5 shrink-0 items-center rounded-3xl bg-primary/10 px-2 text-xs font-medium text-primary";
+
+// A disclosure closes only from its summary. The picker also closes on Escape,
+// handing focus back to its summary, and on a click outside it.
+const PICKER_SCRIPT =
+  "(function(){var d=document.getElementById('docs-versions');document.addEventListener('keydown',function(e){if(e.key==='Escape'&&d.open){d.open=false;d.querySelector('summary').focus();}});document.addEventListener('click',function(e){if(d.open&&!d.contains(e.target)){d.open=false;}});})();";
 
 const HTML_ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 
