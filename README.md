@@ -10,6 +10,8 @@ Manages Uru with Terraform or OpenTofu. The provider signs in as a Uru service a
 
 ## Install
 
+Until Metallo launches publicly, `registry.metallo.systems` is private behind Cloudflare Access, so the steps below work once it opens. Until then, see [Install before launch](#install-before-launch).
+
 The provider is served from Metallo's registry, `registry.metallo.systems`, for both `terraform` and `tofu`:
 
 ```terraform
@@ -24,6 +26,19 @@ terraform {
 ```
 
 Replace `X.Y.Z` with a version from this repository's releases, then run `terraform init` (or `tofu init`). Terraform downloads the provider and checks its signature before it installs it. Releases are signed with the RSA key `ECB3ED58D882A08BF7732F3471BFBE81E7C5043B`, so `init` reports key ID `71BFBE81E7C5043B`.
+
+### Install before launch
+
+A team member with access to this repository installs a release from its GitHub Release into a local filesystem mirror, which Terraform and OpenTofu read instead of the registry:
+
+```sh
+version=X.Y.Z
+platform=darwin_arm64   # or linux_amd64, linux_arm64, darwin_amd64, windows_amd64, windows_arm64
+dir=~/.terraform.d/plugins/registry.metallo.systems/metallo/uru
+gh release download "v$version" -R MetalloSystems/terraform-provider-uru -p "terraform-provider-uru_${version}_$platform.zip" -D "$dir"
+```
+
+With the zip there (on Windows the directory is `%APPDATA%\terraform.d\plugins\registry.metallo.systems\metallo\uru`), `terraform init` and `tofu init` find the provider without asking the registry and report it as unauthenticated. The `required_providers` block stays the same. The zip carries no signature check, so take it only from this repository's releases. Another location works through a `provider_installation { filesystem_mirror { ... } }` block in the CLI configuration.
 
 ## Create a service account
 

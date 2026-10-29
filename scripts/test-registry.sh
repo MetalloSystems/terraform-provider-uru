@@ -54,6 +54,9 @@ if GPG_PASSPHRASE=wrong scripts/sign.sh "$version" "$tmp/dist" >/dev/null 2>&1; 
 fi
 GPG_PASSPHRASE=$passphrase scripts/sign.sh "$version" "$tmp/dist"
 URU_REGISTRY_LOCAL="$tmp/state" URU_REGISTRY_DIST="$tmp/dist" scripts/registry-publish.sh "$version"
+again=$(URU_REGISTRY_LOCAL="$tmp/state" URU_REGISTRY_DIST="$tmp/dist" scripts/registry-publish.sh "$version")
+printf '%s\n' "$again" | grep -Fqx "bucket uru-registry already has $version: nothing to do" ||
+	fail "a second publish of $version uploaded again: $again"
 
 docker network create "$net" >/dev/null
 node_env="-d --name $worker --network $net --network-alias registry -v $tmp/state:/state" \

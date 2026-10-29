@@ -2,8 +2,9 @@
 # Publishes a version to the registry at registry.metallo.systems: uploads the
 # files of its GitHub Release and the docs at its tag to the registry's R2
 # bucket, then its release.json, which is what makes the registry serve the
-# version. Does nothing when the registry serves the version already, so a
-# rerun backfills a version that missed it.
+# version. Does nothing when the bucket holds the version's release.json
+# already, so a rerun backfills a version that missed it. It asks the bucket,
+# not the hostname, which Cloudflare Access keeps private until launch.
 #
 #   scripts/registry-publish.sh <version>
 #
@@ -18,7 +19,6 @@
 #   GNUPGHOME              holds the release signing key, whose public half
 #                          the registry hands to Terraform
 #   GH_TOKEN               token that can read the GitHub Release
-#   URU_REGISTRY_URL       the registry (default https://registry.metallo.systems)
 #   URU_REGISTRY_BUCKET    the bucket (default uru-registry)
 #   URU_REGISTRY_LOCAL     a directory: upload to a local bucket kept there, from
 #                          the files in URU_REGISTRY_DIST, for `wrangler dev --persist-to`
@@ -33,7 +33,6 @@ cd "$root"
 version=$1
 check_version "$version"
 tag=v$version
-url=${URU_REGISTRY_URL:-https://registry.metallo.systems}
 bucket=${URU_REGISTRY_BUCKET:-uru-registry}
 prefix=providers/metallo/uru/$version
 local_dir=${URU_REGISTRY_LOCAL:-}
@@ -45,13 +44,18 @@ if [ -n "$local_dir" ]; then
 else
 	where=--remote
 	if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
-		echo "::error::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set: $tag cannot be published to $url" >&2
+		echo "::error::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set: $tag cannot be published to registry.metallo.systems" >&2
 		exit 1
 	fi
-	if curl -fsS -o /dev/null "$url/v1/providers/metallo/uru/$version/download/linux/amd64"; then
-		echo "$url already serves $version: nothing to do"
-		exit 0
-	fi
+fi
+state=${local_dir:+-v $local_dir:/state}
+
+# wrangler exits non-zero for a missing object and for any other failure alike.
+# Either way the upload below runs, and fails itself if the bucket is out of reach.
+if node_env="$state -e CLOUDFLARE_API_TOKEN -e CLOUDFLARE_ACCOUNT_ID" run_node \
+	sh -c 'npx wrangler r2 object get "$1" --pipe $2 >/dev/null 2>&1' sh "$bucket/$prefix/release.json" "$where"; then
+	echo "bucket $bucket already has $version: nothing to do"
+	exit 0
 fi
 
 mkdir -p .cache
@@ -85,7 +89,7 @@ done >"$work/uploads"
 done >>"$work/uploads"
 echo "$prefix/release.json release.json application/json" >>"$work/uploads"
 
-node_env="-v $root/$work:/work ${local_dir:+-v $local_dir:/state} -e CLOUDFLARE_API_TOKEN -e CLOUDFLARE_ACCOUNT_ID" run_node sh -c '
+node_env="-v $root/$work:/work $state -e CLOUDFLARE_API_TOKEN -e CLOUDFLARE_ACCOUNT_ID" run_node sh -c '
 	node src/release-json.js "$1" /work/files "$2" /work/signing-key.asc >/work/release.json &&
 	while read -r key file type; do
 		npx wrangler r2 object put "$3/$key" --file "/work/$file" --content-type "$type" $4 || exit 1
