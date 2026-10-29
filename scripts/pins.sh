@@ -15,6 +15,13 @@ terraform_version=1.17.0
 # The clients scripts/test-registry.sh installs the provider with.
 terraform_image=hashicorp/terraform:1.17.0@sha256:4d1b496a256f2989bccdb04b9104a4ede97234b10fba90259e173e905ec4fb58
 tofu_image=ghcr.io/opentofu/opentofu:1.13.2@sha256:25bdfbe87000b8a88d44c7ef0cca53381da95f6203f7aed1e8cf5b81ecbe18eb
+# Uploads a release to the registry's bucket through R2's S3 API.
+aws_image=amazon/aws-cli:2.39.1@sha256:3517c17b5f01637df3b6184a4280fbcc36e4ea38105954cade628ff17bb9a7b9
+# The S3 server scripts/test-registry.sh publishes to. MinIO publishes no
+# images or binaries any more, so the test builds it from source at the commit
+# of RELEASE.2025-10-15T17-29-55Z, which go install checks against the Go
+# checksum database.
+minio_commit=9e49d5e7a648f00e26f2246f4dc28e6b07f8c84a
 
 # The platforms each release is built for, as GOOS_GOARCH.
 platforms="darwin_amd64 darwin_arm64 linux_amd64 linux_arm64 windows_amd64 windows_arm64"
@@ -56,6 +63,15 @@ run_node() {
 		mkdir /tmp/registry &&
 		(cd /registry && tar --exclude=./node_modules --exclude=./.wrangler -cf - .) | tar -xf - -C /tmp/registry &&
 		cd /tmp/registry && npm ci --no-audit --no-fund --silent && "$@"' sh "$@"
+}
+
+# Runs the AWS CLI in the pinned image against the S3 API that AWS_ENDPOINT_URL
+# names, with the AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY the caller exported.
+# aws_env adds docker arguments.
+run_aws() {
+	# shellcheck disable=SC2086 # aws_env is meant to split
+	run -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_ENDPOINT_URL -e AWS_DEFAULT_REGION=auto \
+		${aws_env:-} "$aws_image" "$@"
 }
 
 # The fingerprint of the one secret key in GNUPGHOME, the release signing key.

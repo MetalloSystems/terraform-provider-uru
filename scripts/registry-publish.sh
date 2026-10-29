@@ -1,27 +1,30 @@
 #!/bin/sh
 # Publishes a version to the registry at registry.metallo.systems: uploads the
 # files of its GitHub Release and the docs at its tag to the registry's R2
-# bucket, then its release.json, which is what makes the registry serve the
-# version. Does nothing when the bucket holds the version's release.json
-# already, so a rerun backfills a version that missed it. It asks the bucket,
-# not the hostname, which Cloudflare Access keeps private until launch.
+# bucket through R2's S3 API, then its release.json, which is what makes the
+# registry serve the version. Does nothing when the bucket holds the version's
+# release.json already, so a rerun backfills a version that missed it. It asks
+# the bucket, not the hostname, which Cloudflare Access keeps private until launch.
 #
 #   scripts/registry-publish.sh <version>
 #
-# Without Cloudflare credentials it fails: while the repository is private the
+# Without the R2 credentials it fails: while the repository is private the
 # registry is the only way to install the provider.
 #
 # release.json carries the public half of the key in GNUPGHOME, so a backfill
 # after the signing key changed would serve the new key with old signatures.
 #
-#   CLOUDFLARE_API_TOKEN   token with Workers R2 Storage Bucket Item Write on the bucket
-#   CLOUDFLARE_ACCOUNT_ID  the account that holds the bucket
+#   ACCESS_KEY_ID          R2 API token's access key, with Object Read and Write
+#   SECRET_ACCESS_KEY      and its secret, on the bucket only
+#   S3_API_ENDPOINT        the account's S3 API, https://<account id>.r2.cloudflarestorage.com
 #   GNUPGHOME              holds the release signing key, whose public half
 #                          the registry hands to Terraform
 #   GH_TOKEN               token that can read the GitHub Release
 #   URU_REGISTRY_BUCKET    the bucket (default uru-registry)
-#   URU_REGISTRY_LOCAL     a directory: upload to a local bucket kept there, from
-#                          the files in URU_REGISTRY_DIST, for `wrangler dev --persist-to`
+#   URU_REGISTRY_DIST      a directory: upload the files there and the docs of
+#                          the working tree instead of the GitHub Release's
+#   URU_REGISTRY_NETWORK   a docker network the S3 client joins, to reach a
+#                          local S3 server
 #
 # Needs docker, gpg and the gh CLI.
 set -eu
@@ -35,35 +38,36 @@ check_version "$version"
 tag=v$version
 bucket=${URU_REGISTRY_BUCKET:-uru-registry}
 prefix=providers/metallo/uru/$version
-local_dir=${URU_REGISTRY_LOCAL:-}
+dist=${URU_REGISTRY_DIST:-}
+net=${URU_REGISTRY_NETWORK:+--network $URU_REGISTRY_NETWORK}
 
-if [ -n "$local_dir" ]; then
-	mkdir -p "$local_dir"
-	local_dir=$(cd "$local_dir" && pwd)
-	where="--local --persist-to /state"
-else
-	where=--remote
-	if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
-		echo "::error::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set: $tag cannot be published to registry.metallo.systems" >&2
-		exit 1
-	fi
+if [ -z "${ACCESS_KEY_ID:-}" ] || [ -z "${SECRET_ACCESS_KEY:-}" ] || [ -z "${S3_API_ENDPOINT:-}" ]; then
+	echo "::error::ACCESS_KEY_ID, SECRET_ACCESS_KEY or S3_API_ENDPOINT is not set: $tag cannot be published to registry.metallo.systems" >&2
+	exit 1
 fi
-state=${local_dir:+-v $local_dir:/state}
+AWS_ACCESS_KEY_ID=$ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=$SECRET_ACCESS_KEY AWS_ENDPOINT_URL=$S3_API_ENDPOINT
+export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_ENDPOINT_URL
 
-# wrangler exits non-zero for a missing object and for any other failure alike.
-# Either way the upload below runs, and fails itself if the bucket is out of reach.
-if node_env="$state -e CLOUDFLARE_API_TOKEN -e CLOUDFLARE_ACCOUNT_ID" run_node \
-	sh -c 'npx wrangler r2 object get "$1" --pipe $2 >/dev/null 2>&1' sh "$bucket/$prefix/release.json" "$where"; then
+# Only a 404 means the version is missing. Any other failure, such as a
+# refused credential, stops here rather than uploading over a version.
+if out=$(aws_env=$net run_aws s3api head-object --bucket "$bucket" --key "$prefix/release.json" 2>&1); then
 	echo "bucket $bucket already has $version: nothing to do"
 	exit 0
 fi
+case $out in
+*"(404)"*) ;;
+*)
+	echo "::error::cannot read $prefix/release.json in bucket $bucket: $out" >&2
+	exit 1
+	;;
+esac
 
 mkdir -p .cache
 work=$(mktemp -d .cache/registry.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/files" "$work/docs"
-if [ -n "$local_dir" ]; then
-	cp "${URU_REGISTRY_DIST:?}"/* "$work/files/"
+if [ -n "$dist" ]; then
+	cp "$dist"/* "$work/files/"
 	cp -R docs/. "$work/docs/"
 else
 	gh release download "$tag" --dir "$work/files"
@@ -89,9 +93,10 @@ done >"$work/uploads"
 done >>"$work/uploads"
 echo "$prefix/release.json release.json application/json" >>"$work/uploads"
 
-node_env="-v $root/$work:/work $state -e CLOUDFLARE_API_TOKEN -e CLOUDFLARE_ACCOUNT_ID" run_node sh -c '
-	node src/release-json.js "$1" /work/files "$2" /work/signing-key.asc >/work/release.json &&
+node_env="-v $root/$work:/work" run_node \
+	sh -c 'node src/release-json.js "$1" /work/files "$2" /work/signing-key.asc >/work/release.json' sh "$version" "$fpr"
+aws_env="-v $root/$work:/work --entrypoint sh $net" run_aws -c '
 	while read -r key file type; do
-		npx wrangler r2 object put "$3/$key" --file "/work/$file" --content-type "$type" $4 || exit 1
-	done </work/uploads' sh "$version" "$fpr" "$bucket" "$where"
-echo "published $version to bucket $bucket ($where)"
+		aws s3api put-object --bucket "$1" --key "$key" --body "/work/$file" --content-type "$type" >/dev/null || exit 1
+	done </work/uploads' sh "$bucket"
+echo "published $version to bucket $bucket"

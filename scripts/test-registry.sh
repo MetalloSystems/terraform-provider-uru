@@ -1,10 +1,11 @@
 #!/bin/sh
 # Proves the whole release path against the registry Worker, as Terraform and
 # OpenTofu use it: builds a release of the working tree, signs it with a
-# throwaway key, publishes it to a local bucket, runs the Worker on that bucket
-# under wrangler dev, then has terraform init and tofu init install the
-# provider from it (each checks SHA256SUMS.sig against the key the Worker
-# serves) and validate a configuration with it. Checks the docs page too.
+# throwaway key, publishes it over the S3 API to a MinIO built from source,
+# copies that bucket into a local one and runs the Worker on it under wrangler
+# dev, then has terraform init and tofu init install the provider from it (each
+# checks SHA256SUMS.sig against the key the Worker serves) and validate a
+# configuration with it. Checks the docs page too.
 #
 #   scripts/test-registry.sh
 #
@@ -30,8 +31,9 @@ GNUPGHOME=$(mktemp -d "${TMPDIR:-/tmp}/gpg.XXXXXX")
 export GNUPGHOME
 net=uru-registry-test-$$
 worker=$net-worker
+s3=$net-s3
 cleanup() {
-	docker rm -f "$worker" >/dev/null 2>&1 || true
+	docker rm -f "$worker" "$s3" >/dev/null 2>&1 || true
 	docker network rm "$net" >/dev/null 2>&1 || true
 	gpgconf --kill gpg-agent 2>/dev/null || true
 	rm -rf "$tmp" "$GNUPGHOME"
@@ -53,12 +55,54 @@ if GPG_PASSPHRASE=wrong scripts/sign.sh "$version" "$tmp/dist" >/dev/null 2>&1; 
 	fail "sign.sh signed with a wrong passphrase"
 fi
 GPG_PASSPHRASE=$passphrase scripts/sign.sh "$version" "$tmp/dist"
-URU_REGISTRY_LOCAL="$tmp/state" URU_REGISTRY_DIST="$tmp/dist" scripts/registry-publish.sh "$version"
-again=$(URU_REGISTRY_LOCAL="$tmp/state" URU_REGISTRY_DIST="$tmp/dist" scripts/registry-publish.sh "$version")
+mkdir -p .cache/bin
+run_go sh -c 'GOBIN=/repo/.cache/bin CGO_ENABLED=0 go install -trimpath "github.com/minio/minio@$1"' sh "$minio_commit"
+docker network create "$net" >/dev/null
+s3_user=test-access-key
+s3_secret=test-secret-$$
+run -d --name "$s3" --network "$net" --network-alias s3 -v "$root/.cache/bin/minio:/usr/local/bin/minio:ro" \
+	-e MINIO_ROOT_USER="$s3_user" -e MINIO_ROOT_PASSWORD="$s3_secret" "$golang_image" minio server /tmp/data >/dev/null
+AWS_ACCESS_KEY_ID=$s3_user AWS_SECRET_ACCESS_KEY=$s3_secret AWS_ENDPOINT_URL=http://s3:9000
+export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_ENDPOINT_URL
+tries=0
+until aws_env="--network $net" run_aws s3api create-bucket --bucket uru-registry >/dev/null 2>&1; do
+	tries=$((tries + 1))
+	[ "$tries" -lt 60 ] || fail "MinIO never answered"
+	sleep 1
+done
+
+publish() {
+	ACCESS_KEY_ID=$s3_user SECRET_ACCESS_KEY=$1 S3_API_ENDPOINT=http://s3:9000 URU_REGISTRY_NETWORK=$net \
+		URU_REGISTRY_DIST="$tmp/dist" scripts/registry-publish.sh "$version"
+}
+if out=$(publish wrong-secret 2>&1); then fail "a publish with a refused credential succeeded: $out"; fi
+printf '%s\n' "$out" | grep -Fq "cannot read providers/metallo/uru/$version/release.json in bucket uru-registry" ||
+	fail "a publish with a refused credential should say it cannot read the bucket: $out"
+publish "$s3_secret"
+again=$(publish "$s3_secret")
 printf '%s\n' "$again" | grep -Fqx "bucket uru-registry already has $version: nothing to do" ||
 	fail "a second publish of $version uploaded again: $again"
 
-docker network create "$net" >/dev/null
+# wrangler dev serves only a local bucket, so the Worker reads a copy of the
+# S3 one, each object with the content type S3 holds for it.
+mkdir "$tmp/mirror" "$tmp/state"
+aws_env="--network $net -v $tmp/mirror:/mirror --entrypoint sh" run_aws -c '
+	aws s3 sync --quiet s3://uru-registry /mirror/files &&
+	aws s3api list-objects-v2 --bucket uru-registry --query "Contents[].Key" --output text | tr "\t" "\n" | while read -r key; do
+		type=$(aws s3api head-object --bucket uru-registry --key "$key" --query ContentType --output text) || exit 1
+		printf "%s %s\n" "$key" "$type"
+	done >/mirror/index'
+prefix=providers/metallo/uru/$version
+for want in "$prefix/terraform-provider-uru_${version}_linux_amd64.zip application/zip" \
+	"$prefix/terraform-provider-uru_${version}_SHA256SUMS application/octet-stream" \
+	"$prefix/docs/index.md text/markdown" "$prefix/release.json application/json"; do
+	grep -Fqx "$want" "$tmp/mirror/index" || fail "the bucket lacks $want: $(cat "$tmp/mirror/index")"
+done
+node_env="-v $tmp/state:/state -v $tmp/mirror:/mirror" run_node sh -c '
+	while read -r key type; do
+		npx wrangler r2 object put "uru-registry/$key" --file "/mirror/files/$key" --content-type "$type" --local --persist-to /state >/dev/null || exit 1
+	done </mirror/index'
+
 node_env="-d --name $worker --network $net --network-alias registry -v $tmp/state:/state" \
 	run_node npx wrangler dev --ip 0.0.0.0 --port 8787 --persist-to /state \
 	--local-upstream registry:8787 --upstream-protocol http >/dev/null

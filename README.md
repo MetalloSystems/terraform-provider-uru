@@ -88,7 +88,7 @@ The signing key must be RSA or DSA: the Terraform Registry refuses ECC keys. The
 
 ## The registry at registry.metallo.systems
 
-`registry/` is a Cloudflare Worker over an R2 bucket. It serves Terraform's provider registry protocol, which OpenTofu speaks too, and each release's docs at `/uru/<version>/docs` (`latest` for the newest release). The release workflow fills the bucket, and the `registry` workflow deploys the Worker when `registry/` changes on `main`. Both use the `CLOUDFLARE_API_TOKEN` secret, whose permissions `.github/workflows/registry.yml` lists, and the org's `CLOUDFLARE_ACCOUNT_ID` secret. Without them a release and a deploy fail: while this repository is private the registry is the only way to install the provider.
+`registry/` is a Cloudflare Worker over an R2 bucket. It serves Terraform's provider registry protocol, which OpenTofu speaks too, and each release's docs at `/uru/<version>/docs` (`latest` for the newest release). The release workflow fills the bucket through R2's S3 API, with an R2 API token that has Object Read and Write on `uru-registry` only: its access key in the `ACCESS_KEY_ID` variable, its secret in the `SECRET_ACCESS_KEY` secret, and `https://<account id>.r2.cloudflarestorage.com` in the `S3_API_ENDPOINT` variable. The `registry` workflow deploys the Worker when `registry/` changes on `main`, with the `CLOUDFLARE_API_TOKEN` secret, whose permissions `.github/workflows/registry.yml` lists, and the org's `CLOUDFLARE_ACCOUNT_ID` secret. Without its credentials a release or a deploy fails: while this repository is private the registry is the only way to install the provider.
 
 ## Publishing to the public registries
 
@@ -103,7 +103,7 @@ Users can then also use the public source address, `metallosystems/uru` (the reg
 
 - `scripts/test.sh`: the provider's tests, which drive a real Terraform against a fake control plane, and the registry Worker's tests.
 - `scripts/test-release.sh`: the release scripts.
-- `scripts/test-registry.sh`: builds a release, signs it with a throwaway key, serves it from the Worker under `wrangler dev`, and installs it with `terraform init` and `tofu init`. Needs gpg.
+- `scripts/test-registry.sh`: builds a release, signs it with a throwaway key, publishes it over the S3 API to a MinIO built from source, serves it from the Worker under `wrangler dev`, and installs it with `terraform init` and `tofu init`. Needs gpg.
 - `scripts/acceptance.sh`: the acceptance tests against a running control plane, as a service account (`URU_URL`, `URU_CLIENT_ID`, `URU_CLIENT_SECRET`).
 
 ## Generated, not edited
