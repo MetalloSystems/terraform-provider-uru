@@ -1,0 +1,88 @@
+#!/bin/sh
+# Publishes a version to the registry at registry.metallo.systems: uploads the
+# files of its GitHub Release and the docs at its tag to the registry's R2
+# bucket, then its release.json, which is what makes the registry serve the
+# version. Does nothing when the registry serves the version already, so a
+# rerun backfills a version that missed it.
+#
+#   scripts/registry-publish.sh <version>
+#
+# Without Cloudflare credentials it says so and publishes nothing: the
+# registry is optional for a release.
+#
+#   CLOUDFLARE_API_TOKEN   token with R2 edit on the bucket
+#   CLOUDFLARE_ACCOUNT_ID  the account that holds the bucket
+#   GNUPGHOME              holds the release signing key, whose public half
+#                          the registry hands to Terraform
+#   GH_TOKEN               token that can read the GitHub Release
+#   URU_REGISTRY_URL       the registry (default https://registry.metallo.systems)
+#   URU_REGISTRY_BUCKET    the bucket (default uru-registry)
+#   URU_REGISTRY_LOCAL     1: upload to wrangler's local bucket in registry/.wrangler,
+#                          from the files in URU_REGISTRY_DIST, for `wrangler dev`
+#
+# Needs docker, gpg and the gh CLI.
+set -eu
+
+[ $# -eq 1 ] || { echo "usage: $0 <version>" >&2; exit 2; }
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+. "$root/scripts/pins.sh"
+version=$1
+check_version "$version"
+tag=v$version
+url=${URU_REGISTRY_URL:-https://registry.metallo.systems}
+bucket=${URU_REGISTRY_BUCKET:-uru-registry}
+prefix=providers/metallo/uru/$version
+local=${URU_REGISTRY_LOCAL:-}
+
+if [ "$local" = 1 ]; then
+	where="--local --persist-to /registry/.wrangler/state"
+else
+	where=--remote
+	if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+		echo "::warning::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set: $tag is not published to $url"
+		exit 0
+	fi
+	if curl -fsS -o /dev/null "$url/v1/providers/metallo/uru/$version/download/linux/amd64"; then
+		echo "$url already serves $version: nothing to do"
+		exit 0
+	fi
+fi
+
+mkdir -p .cache
+work=$(mktemp -d .cache/registry.XXXXXX)
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/files" "$work/docs"
+if [ "$local" = 1 ]; then
+	cp "${URU_REGISTRY_DIST:?}"/* "$work/files/"
+	cp -R docs/. "$work/docs/"
+else
+	gh release download "$tag" --dir "$work/files"
+	git archive "$tag" docs | tar -x -C "$work/docs" --strip-components=1
+fi
+
+fpr=$(signing_fingerprint)
+gpg --batch --armor --export "$fpr" >"$work/signing-key.asc"
+
+# What to upload, one "<key> <file under work> <content type>" per line, with
+# release.json last: the registry serves a version only once that exists.
+for f in "$work"/files/*; do
+	name=$(basename "$f")
+	case $name in
+	*.zip) type=application/zip ;;
+	*.json) type=application/json ;;
+	*) type=application/octet-stream ;;
+	esac
+	echo "$prefix/$name files/$name $type"
+done >"$work/uploads"
+(cd "$work/docs" && find . -name '*.md' | sed 's|^\./||' | sort) | while read -r page; do
+	echo "$prefix/docs/$page docs/$page text/markdown"
+done >>"$work/uploads"
+echo "$prefix/release.json release.json application/json" >>"$work/uploads"
+
+node_env="-v $root/$work:/work -e CLOUDFLARE_API_TOKEN -e CLOUDFLARE_ACCOUNT_ID" run_node sh -c '
+	node src/release-json.js "$1" /work/files "$2" /work/signing-key.asc >/work/release.json &&
+	while read -r key file type; do
+		npx wrangler r2 object put "$3/$key" --file "/work/$file" --content-type "$type" $4 || exit 1
+	done </work/uploads' sh "$version" "$fpr" "$bucket" "$where"
+echo "published $version to $url ($bucket $where)"

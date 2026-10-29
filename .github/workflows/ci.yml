@@ -1,0 +1,37 @@
+# A pull request regenerates docs/ and fails if it differs (drift), then
+# validates, tests the release scripts and runs the provider's and the registry
+# Worker's tests.
+name: ci
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Regenerate
+        run: scripts/generate.sh
+      - name: Fail on drift
+        run: |
+          if [ -n "$(git status --porcelain -- docs)" ]; then
+            git status --short -- docs
+            echo "docs/ differs from what the provider generates: run scripts/generate.sh" >&2
+            exit 1
+          fi
+      - name: Validate
+        run: scripts/validate.sh
+      - name: Test the release scripts
+        run: scripts/test-release.sh
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test the provider and the registry
+        run: scripts/test.sh

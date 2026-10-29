@@ -1,0 +1,87 @@
+# Terraform provider for Uru
+
+[![CI](https://github.com/MetalloSystems/terraform-provider-uru/actions/workflows/ci.yml/badge.svg)](https://github.com/MetalloSystems/terraform-provider-uru/actions/workflows/ci.yml)
+
+Manages Uru with Terraform or OpenTofu. The provider signs in as a Uru service account.
+
+- Each release is built from one Uru release and talks to that release line and its patch releases. Its CHANGELOG entry names the line.
+- This release has the provider configuration and the `uru_version` data source. Resources follow.
+- Docs: https://registry.metallo.systems/uru/latest/docs
+
+## Install
+
+The provider is served from Metallo's registry, `registry.metallo.systems`, for both `terraform` and `tofu`:
+
+```terraform
+terraform {
+  required_providers {
+    uru = {
+      source  = "registry.metallo.systems/metallo/uru"
+      version = "X.Y.Z"
+    }
+  }
+}
+```
+
+Replace `X.Y.Z` with a version from this repository's releases, then run `terraform init` (or `tofu init`). Terraform downloads the provider and checks its signature before it installs it.
+
+## Create a service account
+
+In the Uru web UI, open Administration, Fleet, Service Accounts and add a service account. Save its client ID and client secret: the secret is shown once. Then give it a role with Edit access in the same list. A new service account can do nothing until it has one.
+
+## Configure the provider
+
+```terraform
+provider "uru" {
+  endpoint      = "https://uru.example.com"
+  client_id     = var.uru_client_id
+  client_secret = var.uru_client_secret
+}
+
+data "uru_version" "current" {}
+
+output "uru_version" {
+  value = data.uru_version.current.version
+}
+```
+
+Each setting can come from the environment instead: `URU_URL`, `URU_CLIENT_ID` and `URU_CLIENT_SECRET`. A setting in the provider block wins over its variable. The provider signs in with the client credentials grant when Terraform first needs it, fails the plan when the credentials are refused, and fetches a new token before the old one expires.
+
+```sh
+export URU_URL=https://uru.example.com URU_CLIENT_ID=... URU_CLIENT_SECRET=...
+terraform plan
+```
+
+## Supported Uru versions
+
+Each release states in its CHANGELOG entry the Uru versions it supports. Until Uru 2 that is the release line the provider was built from (for example Uru 0.6.x). From Uru 2 on it is the two newest Uru majors, N and N-1. A provider release follows every Uru release, patches of a supported line included. The CHANGELOG entry of each release lists what changed in the API since the previous one.
+
+## How a release is made
+
+On each Uru release, Uru pushes its API spec to this repository (`spec/openapi.json` and `spec/VERSION`, on `main` or on `release/X.Y` for a patch of an older line). The release workflow then runs `scripts/release.sh`, which:
+
+1. regenerates `docs/` (`scripts/generate.sh`), validates and runs the tests,
+2. adds the CHANGELOG entry, commits it as "Provider X.Y.Z" and tags `vX.Y.Z`,
+3. builds the provider for each platform, writes and GPG-signs `SHA256SUMS`, and creates the GitHub Release with them (`scripts/build.sh`, `scripts/sign.sh`, `scripts/github-release.sh`),
+4. uploads that release and its docs to `registry.metallo.systems` (`scripts/registry-publish.sh`).
+
+A failed step is rerun with the workflow's "Run workflow" button: a version that is tagged only gets what it lacks.
+
+## The registry at registry.metallo.systems
+
+`registry/` is a Cloudflare Worker over an R2 bucket. It serves Terraform's provider registry protocol, which OpenTofu speaks too, and each release's docs at `/uru/<version>/docs` (`latest` for the newest release). The release workflow fills the bucket, and the `registry` workflow deploys the Worker when `registry/` changes on `main`.
+
+## Publishing to the public registries
+
+Not done while this repository is private. The GitHub Releases already have the layout both public registries read, so once the repository is public each registry needs a one-time step, and nothing in the workflows changes:
+
+- Terraform Registry: sign in at https://registry.terraform.io with the GitHub organization, add the release signing key's ASCII-armored public key under the namespace's signing keys, and publish this repository. Each later release is picked up from GitHub.
+- OpenTofu registry: submit the provider and the same public key through https://github.com/opentofu/registry (the "Submit new provider" and "Submit new provider signing key" issue forms). Each later release is picked up from GitHub.
+
+Users can then also use the public source address, `metallosystems/uru` (the registries name a namespace after the GitHub organization).
+
+## Generated, not edited
+
+`docs/` is generated from the provider's schema and `examples/` by `scripts/generate.sh` and is never edited by hand. `spec/` is pushed by Uru. See CONTRIBUTING.md.
+
+Released under the MIT license.

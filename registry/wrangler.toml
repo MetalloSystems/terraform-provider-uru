@@ -1,0 +1,9 @@
+name = "uru-registry"
+main = "src/worker.js"
+compatibility_date = "2026-10-01"
+workers_dev = false
+routes = [{ pattern = "registry.metallo.systems", custom_domain = true }]
+
+[[r2_buckets]]
+binding = "REGISTRY"
+bucket_name = "uru-registry"
