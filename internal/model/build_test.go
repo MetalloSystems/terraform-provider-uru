@@ -260,14 +260,19 @@ func TestBuildMarksANestedFieldDeprecatedByAnyRequestThatWritesIt(t *testing.T) 
 	}
 	r := Resource{
 		Create: Source{Schema: object(map[string]*apispec.Schema{
-			"disks": disk(integer()), "ha": object(map[string]*apispec.Schema{"on": deprecated(str("")), "old": str("")}),
+			"disks": disk(integer()), "ha": object(map[string]*apispec.Schema{
+				"on": deprecated(str("")), "old": str(""), "inner": object(map[string]*apispec.Schema{"x": str("")}),
+			}),
 		})},
 		Updates: []Source{
 			{Schema: object(map[string]*apispec.Schema{"name": str("")})},
 			{Schema: object(map[string]*apispec.Schema{
-				"disks":    disk(deprecated(integer())),
-				"priority": object(map[string]*apispec.Schema{"old": deprecated(str("")), "on": str(""), "extra": str("")}),
-				"opaque":   {Type: "object"},
+				"disks": disk(deprecated(integer())),
+				"priority": object(map[string]*apispec.Schema{
+					"old": deprecated(str("")), "on": str(""), "extra": str(""),
+					"inner": object(map[string]*apispec.Schema{"x": deprecated(str(""))}),
+				}),
+				"opaque": {Type: "object"},
 			}), Renames: map[string]string{"priority": "ha"}},
 		},
 	}
@@ -279,6 +284,7 @@ func TestBuildMarksANestedFieldDeprecatedByAnyRequestThatWritesIt(t *testing.T) 
 	}{
 		"disks.size_gb": {attr(t, disks, "size_gb"), true}, "disks.bus": {attr(t, disks, "bus"), false},
 		"ha.old": {attr(t, ha, "old"), true}, "ha.on": {attr(t, ha, "on"), true},
+		"ha.inner.x": {attr(t, attr(t, ha, "inner"), "x"), true}, "ha.inner": {attr(t, ha, "inner"), false},
 		"disks": {attr(t, root, "disks"), false}, "ha": {ha, false},
 	} {
 		if tc.a.Deprecated != tc.want {
