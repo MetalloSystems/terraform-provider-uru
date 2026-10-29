@@ -16,4 +16,4 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 if [ $# -eq 1 ]; then
 	cp "$1" "$root/spec/openapi.json"
 fi
-run_go go tool tfplugindocs generate --provider-name uru --rendered-provider-name Uru --tf-version "$terraform_version"
+run_go go tool tfplugindocs generate --provider-name uru --rendered-provider-name Uru
