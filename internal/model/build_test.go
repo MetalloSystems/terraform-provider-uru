@@ -2,6 +2,7 @@ package model
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/metallosystems/terraform-provider-uru/internal/apispec"
@@ -190,5 +191,104 @@ func TestBuildKeepsAnObjectOfOneField(t *testing.T) {
 	r := Resource{Read: object(map[string]*apispec.Schema{"ha": object(map[string]*apispec.Schema{"on": {Type: "boolean"}})})}
 	if ha := attr(t, Build(r), "ha"); len(ha.Attrs) != 1 || ha.Attrs[0].Name != "on" {
 		t.Fatalf("ha = %+v", ha)
+	}
+}
+
+func deprecated(s *apispec.Schema) *apispec.Schema { s.Deprecated = true; return s }
+
+func TestBuildMarksAFieldDeprecatedWhereverTheSpecDoes(t *testing.T) {
+	r := Resource{
+		Create: Source{Schema: object(map[string]*apispec.Schema{
+			"a": deprecated(str("")), "b": str(""), "c": str(""), "kept": str(""),
+			"config": object(map[string]*apispec.Schema{"w": deprecated(str("")), "kept": str("")}),
+		})},
+		Updates: []Source{
+			{Schema: object(map[string]*apispec.Schema{"kept": str(""), "a": str("")})},
+			{Schema: object(map[string]*apispec.Schema{"b": deprecated(str(""))})},
+		},
+		Read: object(map[string]*apispec.Schema{
+			"a": str(""), "c": deprecated(str("")), "kept": str(""),
+			"config": object(map[string]*apispec.Schema{"r": deprecated(str("")), "kept": str("")}),
+		}),
+	}
+	root := Build(r)
+	config := attr(t, root, "config")
+	for name, want := range map[string]bool{
+		"a": true, "b": true, "c": true, "kept": false, "config": false,
+		"config.w": true, "config.r": true, "config.kept": false,
+	} {
+		a := root.Child(name)
+		if field, ok := strings.CutPrefix(name, "config."); ok {
+			a = attr(t, config, field)
+		}
+		if a.Deprecated != want {
+			t.Errorf("%s deprecated = %v, want %v", name, a.Deprecated, want)
+		}
+	}
+}
+
+// Shaped like uru_vm's folder_id, written only by its own update, and its
+// balancer_enabled, written only by a settings call that also writes another field.
+func TestBuildMarksAFieldDeprecatedWhenEveryRequestWritingItIs(t *testing.T) {
+	r := Resource{
+		Create: Source{Schema: object(map[string]*apispec.Schema{"name": str(""), "both": str("")})},
+		Updates: []Source{
+			{Schema: object(map[string]*apispec.Schema{"folder_id": str("")}), Deprecated: true},
+			{Schema: object(map[string]*apispec.Schema{"balancer_enabled": str(""), "kept": str("")}), Deprecated: true},
+			{Schema: object(map[string]*apispec.Schema{"kept": str(""), "both": str("")})},
+			{Schema: object(map[string]*apispec.Schema{"both": str("")}), Deprecated: true},
+		},
+		Read: object(map[string]*apispec.Schema{"folder_id": str(""), "balancer_enabled": str(""), "status": str("")}),
+	}
+	root := Build(r)
+	for name, want := range map[string]bool{
+		"folder_id": true, "balancer_enabled": true, "kept": false, "both": false, "name": false, "status": false,
+	} {
+		if got := attr(t, root, name).Deprecated; got != want {
+			t.Errorf("%s deprecated = %v, want %v", name, got, want)
+		}
+	}
+	r.Create.Deprecated = true
+	if !attr(t, Build(r), "name").Deprecated {
+		t.Error("a field only a deprecated create writes is deprecated")
+	}
+}
+
+func TestBuildMarksANestedFieldDeprecatedByAnyRequestThatWritesIt(t *testing.T) {
+	disk := func(size *apispec.Schema) *apispec.Schema {
+		return list(object(map[string]*apispec.Schema{"size_gb": size, "bus": str("")}))
+	}
+	r := Resource{
+		Create: Source{Schema: object(map[string]*apispec.Schema{
+			"disks": disk(integer()), "ha": object(map[string]*apispec.Schema{
+				"on": deprecated(str("")), "old": str(""), "inner": object(map[string]*apispec.Schema{"x": str("")}),
+			}),
+		})},
+		Updates: []Source{
+			{Schema: object(map[string]*apispec.Schema{"name": str("")})},
+			{Schema: object(map[string]*apispec.Schema{
+				"disks": disk(deprecated(integer())),
+				"priority": object(map[string]*apispec.Schema{
+					"old": deprecated(str("")), "on": str(""), "extra": str(""),
+					"inner": object(map[string]*apispec.Schema{"x": deprecated(str(""))}),
+				}),
+				"opaque": {Type: "object"},
+			}), Renames: map[string]string{"priority": "ha"}},
+		},
+	}
+	root := Build(r)
+	disks, ha := attr(t, root, "disks").Elem, attr(t, root, "ha")
+	for name, tc := range map[string]struct {
+		a    *Attr
+		want bool
+	}{
+		"disks.size_gb": {attr(t, disks, "size_gb"), true}, "disks.bus": {attr(t, disks, "bus"), false},
+		"ha.old": {attr(t, ha, "old"), true}, "ha.on": {attr(t, ha, "on"), true},
+		"ha.inner.x": {attr(t, attr(t, ha, "inner"), "x"), true}, "ha.inner": {attr(t, ha, "inner"), false},
+		"disks": {attr(t, root, "disks"), false}, "ha": {ha, false},
+	} {
+		if tc.a.Deprecated != tc.want {
+			t.Errorf("%s deprecated = %v, want %v", name, tc.a.Deprecated, tc.want)
+		}
 	}
 }

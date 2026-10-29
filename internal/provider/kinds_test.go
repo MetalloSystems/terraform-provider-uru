@@ -1,8 +1,11 @@
 package provider
 
 import (
+	"encoding/json"
 	"errors"
+	"net/url"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
@@ -146,6 +149,11 @@ func TestEveryDefinitionMatchesTheSpec(t *testing.T) {
 			t.Errorf("%s: an accepted create does not name %q and its task: %v", d.name, d.createRef, err)
 		}
 	}
+	for _, d := range definitions {
+		for _, problem := range queryProblems(t, spec.OpenAPI, "delete", d.collection+"/{id}", d.deleteQuery) {
+			t.Errorf("%s: %s", d.name, problem)
+		}
+	}
 	ks := builtKinds(t)
 	if got := ks["vm"].def.deleteQuery.Get("delete_disks"); got != "true" {
 		t.Errorf("a VM is deleted with delete_disks=%q, want its disks deleted with it", got)
@@ -175,5 +183,128 @@ func TestReplacesOnlyAWriteOnlyCreateFieldTheStateHeld(t *testing.T) {
 		if (tc.want == "" && len(got) != 0) || (tc.want != "" && (len(got) != 1 || got[0].String() != tc.want)) {
 			t.Errorf("%s: replaces = %v, want %q", name, got, tc.want)
 		}
+	}
+}
+
+// thingKindDeprecating is uru_thing built from a spec that marks one operation
+// deprecated, adding it when the spec has none.
+func thingKindDeprecating(t *testing.T, method, path string) *kind {
+	t.Helper()
+	var doc map[string]map[string]map[string]map[string]any
+	if err := json.Unmarshal([]byte(thingSpec), &doc); err != nil {
+		t.Fatal(err)
+	}
+	op := doc["paths"][path][method]
+	if op == nil {
+		op = map[string]any{}
+		doc["paths"][path][method] = op
+	}
+	op["deprecated"] = true
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ks, err := buildKinds(b, []definition{thingDefinition})
+	if err != nil {
+		t.Fatalf("buildKinds: %v", err)
+	}
+	return ks[0]
+}
+
+func TestADeprecatedOperationDeprecatesWhatNeedsIt(t *testing.T) {
+	const res, ds = "the uru_thing resource", "the uru_thing data source"
+	for name, tc := range map[string]struct {
+		method, path      string
+		resource, dataSrc string
+	}{
+		"create":    {"post", "/things", "POST /things", ""},
+		"read":      {"get", "/things/{id}", "GET /things/{id}", "GET /things/{id}"},
+		"delete":    {"delete", "/things/{id}", "DELETE /things/{id}", ""},
+		"list":      {"get", "/things", "", "GET /things"},
+		"an update": {"patch", "/things/{id}/name", "", ""},
+	} {
+		k := thingKindDeprecating(t, tc.method, tc.path)
+		want := func(op, what string) string {
+			if op == "" {
+				return ""
+			}
+			return "The Uru API deprecates " + op + ", which " + what + " needs, so a later release removes it."
+		}
+		r, d := resourceSchema(k), dataSourceSchema(k)
+		if r.DeprecationMessage != want(tc.resource, res) {
+			t.Errorf("%s: resource deprecation %q, want %q", name, r.DeprecationMessage, want(tc.resource, res))
+		}
+		if d.DeprecationMessage != want(tc.dataSrc, ds) {
+			t.Errorf("%s: data source deprecation %q, want %q", name, d.DeprecationMessage, want(tc.dataSrc, ds))
+		}
+		// The docs show a description, never a resource's deprecation.
+		if w := strings.TrimSpace("A thing. " + want(tc.resource, res)); r.Description != w {
+			t.Errorf("%s: resource description %q, want %q", name, r.Description, w)
+		}
+		if w := strings.TrimSpace("A thing. Read by its id or its name. " + want(tc.dataSrc, ds)); d.Description != w {
+			t.Errorf("%s: data source description %q, want %q", name, d.Description, w)
+		}
+	}
+	if k := thingKind(t); resourceSchema(k).DeprecationMessage != "" || dataSourceSchema(k).DeprecationMessage != "" {
+		t.Error("nothing deprecated deprecates uru_thing")
+	}
+}
+
+func TestADeprecatedRequestDeprecatesWhatOnlyItWrites(t *testing.T) {
+	for name, tc := range map[string]struct {
+		method, path string
+		want         map[string]bool
+	}{
+		"the label call": {"put", "/things/{id}/label", map[string]bool{"label": true, "name": false, "size": false}},
+		"the create":     {"post", "/things", map[string]bool{"zone": true, "token": true, "name": false, "size": false}},
+		"nothing":        {"get", "/things", map[string]bool{"label": false, "zone": false}},
+	} {
+		root := thingKindDeprecating(t, tc.method, tc.path).root
+		for attr, want := range tc.want {
+			if got := child(t, root, attr).Deprecated; got != want {
+				t.Errorf("%s deprecated: %s deprecated = %v, want %v", name, attr, got, want)
+			}
+		}
+	}
+}
+
+// queryProblems names each query parameter of q the spec does not give the
+// operation, or deprecates, so a spec that drops one fails the build rather
+// than the parameter being ignored, such as a VM delete keeping its disks.
+func queryProblems(t *testing.T, doc []byte, method, path string, q url.Values) []string {
+	t.Helper()
+	type param struct {
+		Name, In   string
+		Deprecated bool
+	}
+	var s struct {
+		Paths map[string]map[string]struct{ Parameters []param }
+	}
+	if err := json.Unmarshal(doc, &s); err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for name := range q {
+		i := slices.IndexFunc(s.Paths[path][method].Parameters, func(p param) bool {
+			return p.Name == name && p.In == "query"
+		})
+		switch {
+		case i < 0:
+			out = append(out, method+" "+path+" has no query parameter "+name)
+		case s.Paths[path][method].Parameters[i].Deprecated:
+			out = append(out, method+" "+path+" deprecates the query parameter "+name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestQueryProblemsNamesAMissingOrDeprecatedParameter(t *testing.T) {
+	doc := []byte(`{"paths": {"/x": {"delete": {"parameters": [
+		{"name": "ok", "in": "query"}, {"name": "old", "in": "query", "deprecated": true}, {"name": "id", "in": "path"}]}}}}`)
+	got := queryProblems(t, doc, "delete", "/x", url.Values{"ok": {"1"}, "old": {"1"}, "id": {"1"}, "gone": {"1"}})
+	want := []string{"delete /x deprecates the query parameter old", "delete /x has no query parameter gone", "delete /x has no query parameter id"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("problems = %q, want %q", got, want)
 	}
 }

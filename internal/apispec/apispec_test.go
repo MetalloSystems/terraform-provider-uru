@@ -210,3 +210,37 @@ func TestTheCommittedSpecParses(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAFieldMarkedDeprecatedIsDeprecated(t *testing.T) {
+	s, err := Parse([]byte(`{"paths": {"/x": {"post": {"requestBody": {"content": {"application/json": {"schema": {
+		"type": "object", "properties": {
+			"old": {"type": "string", "deprecated": true},
+			"ref": {"$ref": "#/components/schemas/Thing", "deprecated": true},
+			"inner": {"$ref": "#/components/schemas/Thing"},
+			"new": {"type": "string"}}}}}}}}},
+		"components": {"schemas": {"Thing": {"type": "object", "properties": {"gone": {"type": "integer", "deprecated": true}}}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Request("POST", "/x")
+	if err != nil {
+		t.Fatalf("Request: %v", err)
+	}
+	p := got.Properties
+	if !p["old"].Deprecated || !p["ref"].Deprecated || p["new"].Deprecated || p["inner"].Deprecated || got.Deprecated {
+		t.Fatalf("old %v, ref %v, new %v, inner %v, body %v", p["old"].Deprecated, p["ref"].Deprecated, p["new"].Deprecated, p["inner"].Deprecated, got.Deprecated)
+	}
+	if !p["inner"].Properties["gone"].Deprecated {
+		t.Fatal("a deprecated field of a referenced schema is not deprecated")
+	}
+}
+
+func TestAnOperationMarkedDeprecatedIsDeprecated(t *testing.T) {
+	s, err := Parse([]byte(`{"paths": {"/x": {"get": {"deprecated": true}, "post": {}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Deprecated("GET", "/x") || s.Deprecated("POST", "/x") || s.Deprecated("DELETE", "/x") {
+		t.Fatalf("GET %v, POST %v, DELETE %v", s.Deprecated("GET", "/x"), s.Deprecated("POST", "/x"), s.Deprecated("DELETE", "/x"))
+	}
+}

@@ -103,6 +103,8 @@ resource "uru_vm" "web" {
 
 Each release states in its CHANGELOG entry the Uru versions it supports. Until Uru 2 that is the release line the provider was built from (for example Uru 0.6.x). From Uru 2 on it is the two newest Uru majors, N and N-1. A provider release follows every Uru release, patches of a supported line included. The CHANGELOG entry of each release lists what changed in the API since the previous one.
 
+Uru removes nothing from its API that a release did not deprecate first. When the API deprecates a field, the attribute it becomes warns in `terraform plan` and `terraform validate` wherever a configuration sets it, and the docs mark it Deprecated. An attribute warns the same way when every request that writes it is deprecated, such as a VM's `folder_id` once its folder call is. When the API deprecates an operation a resource needs (its create, read or delete), every use of that resource warns. The same holds for a data source and its read or list. Each deprecation is also listed under Deprecations in the CHANGELOG entry of the release that brings it.
+
 ## How a release is made
 
 On each Uru release, Uru pushes its API spec to this repository (`spec/openapi.json` and `spec/VERSION`, on `main` or on `release/X.Y` for a patch of an older line). The release workflow then runs `scripts/release.sh`, which:

@@ -25,6 +25,7 @@ type Schema struct {
 	Properties  map[string]*Schema
 	Required    []string
 	Items       *Schema
+	Deprecated  bool
 }
 
 // Spec is a parsed spec.
@@ -38,6 +39,7 @@ type Spec struct {
 type operation struct {
 	RequestBody *content            `json:"requestBody"`
 	Responses   map[string]*content `json:"responses"`
+	Deprecated  bool                `json:"deprecated"`
 }
 
 type content struct {
@@ -61,6 +63,7 @@ type raw struct {
 	Required    []string        `json:"required"`
 	Items       *raw            `json:"items"`
 	OneOf       []*raw          `json:"oneOf"`
+	Deprecated  bool            `json:"deprecated"`
 }
 
 // Parse reads a spec.
@@ -111,6 +114,13 @@ func (s *Spec) Data(method, path, status string) (*Schema, error) {
 	return data, nil
 }
 
+// Deprecated reports whether the spec marks an operation deprecated. An
+// operation it does not describe is not.
+func (s *Spec) Deprecated(method, path string) bool {
+	op, _ := s.operation(method, path)
+	return op.Deprecated
+}
+
 func (s *Spec) operation(method, path string) (operation, error) {
 	op, ok := s.Paths[path][strings.ToLower(method)]
 	if !ok {
@@ -119,12 +129,14 @@ func (s *Spec) operation(method, path string) (operation, error) {
 	return op, nil
 }
 
-func (s *Spec) resolve(r *raw) (*Schema, error) {
-	r, err := s.deref(r)
+// resolve takes deprecated from the field itself, beside its $ref, so a
+// deprecated field does not deprecate every other use of the schema it names.
+func (s *Spec) resolve(field *raw) (*Schema, error) {
+	r, err := s.deref(field)
 	if err != nil {
 		return nil, err
 	}
-	out := &Schema{Type: typeOf(r.Type), Description: r.Description, Required: r.Required}
+	out := &Schema{Type: typeOf(r.Type), Description: r.Description, Required: r.Required, Deprecated: field.Deprecated}
 	if r.Items != nil {
 		if out.Items, err = s.resolve(r.Items); err != nil {
 			return nil, err
