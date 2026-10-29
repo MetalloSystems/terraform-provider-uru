@@ -107,7 +107,7 @@ func TestEveryAttributeTypeHasAModifierForItsFlags(t *testing.T) {
 		{Name: "o", Type: "object", Write: true, Read: true, Replace: true, Attrs: []*model.Attr{{Name: "x", Type: "number", Write: true}}},
 		{Name: "s", Type: "string", Write: true, Read: true, Replace: true},
 	}}
-	attrs := resourceAttributes(a, true, true)
+	attrs := resourceAttributes(a, true)
 	count := map[string]int{
 		"b": len(attrs["b"].(schema.BoolAttribute).PlanModifiers),
 		"f": len(attrs["f"].(schema.Float64Attribute).PlanModifiers),
@@ -175,5 +175,48 @@ func TestDataSourceScalarsAndListsOfScalars(t *testing.T) {
 	}
 	if !attrs["s"].IsSensitive() {
 		t.Error("s must stay sensitive")
+	}
+}
+
+func TestOnlyTheTopLevelIDIsKeptFromPlanToPlan(t *testing.T) {
+	ks := builtKinds(t)
+	networks := resourceSchema(ks["router"]).Attributes["networks"].(schema.ListNestedAttribute).NestedObject.Attributes
+	if mods := networks["id"].(schema.StringAttribute).PlanModifiers; len(mods) != 0 {
+		t.Fatalf("a router network's id has %d plan modifiers, want none: it changes with the network", len(mods))
+	}
+	gateway := resourceSchema(ks["router"]).Attributes["gateway"].(schema.SingleNestedAttribute).Attributes
+	if mods := gateway["network_id"].(schema.StringAttribute).PlanModifiers; len(mods) != 0 {
+		t.Fatalf("gateway.network_id has %d plan modifiers, want none", len(mods))
+	}
+	ds := dataSourceSchema(ks["router"])
+	if name := ds.Attributes["networks"].(dschema.ListNestedAttribute).NestedObject.Attributes["name"]; name.IsOptional() {
+		t.Fatal("only the top-level name looks a data source up")
+	}
+	if ds.Description != "A virtual router. Read by its id or its name." {
+		t.Fatalf("data source description = %q", ds.Description)
+	}
+}
+
+func TestAnyTypeCarriesItsDescriptionAndFlags(t *testing.T) {
+	a := &model.Attr{Type: "object", Attrs: []*model.Attr{
+		{Name: "f", Type: "number", Write: true, Required: true, Sensitive: true, Description: "F."},
+		{Name: "g", Type: "number", Write: true, Read: true, Description: "G."},
+	}}
+	attrs := resourceAttributes(a, true)
+	f, g := attrs["f"].(schema.Float64Attribute), attrs["g"].(schema.Float64Attribute)
+	if f.Description != "F." || !f.Required || f.Optional || f.Computed || !f.Sensitive {
+		t.Errorf("f = %+v", f)
+	}
+	if !g.Optional || !g.Computed || g.Required {
+		t.Errorf("g = %+v", g)
+	}
+	d := &model.Attr{Type: "object", Attrs: []*model.Attr{
+		{Name: "l", Type: "list", Read: true, Description: "L.", Elem: &model.Attr{Type: "string"}},
+		{Name: "o", Type: "object", Read: true, Sensitive: true, Attrs: []*model.Attr{{Name: "x", Type: "string", Read: true}}},
+		{Name: "s", Type: "string", Read: true, Description: "S."},
+	}}
+	dattrs := dataSourceAttributes(d, false)
+	if dattrs["l"].GetDescription() != "L." || dattrs["s"].GetDescription() != "S." || !dattrs["o"].IsSensitive() {
+		t.Errorf("data source attributes = %+v", dattrs)
 	}
 }

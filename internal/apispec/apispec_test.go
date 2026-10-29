@@ -1,6 +1,7 @@
 package apispec
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"reflect"
@@ -144,8 +145,32 @@ func TestDataRefusesAResponseWithoutData(t *testing.T) {
 }
 
 func TestParseRefusesWhatIsNotJSON(t *testing.T) {
-	if _, err := Parse([]byte("{")); err == nil {
-		t.Fatal("want an error")
+	var syntax *json.SyntaxError
+	if _, err := Parse([]byte("{x")); !errors.As(err, &syntax) {
+		t.Fatalf("err = %v, want the *json.SyntaxError", err)
+	}
+}
+
+func TestANullableTypeIsTheOtherType(t *testing.T) {
+	s, err := Parse([]byte(`{"paths": {"/x": {"post": {"requestBody": {"content": {"application/json": {"schema": {
+		"type": "object", "properties": {"a": {"type": ["null", "integer"]}}}}}}}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Request("POST", "/x")
+	if err != nil || got.Properties["a"].Type != "integer" {
+		t.Fatalf("a = %+v, %v", got.Properties["a"], err)
+	}
+}
+
+func TestAnUnknownReferenceInAResponseIsAnError(t *testing.T) {
+	s, err := Parse([]byte(`{"paths": {"/x": {"get": {"responses": {"200": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Gone"}}}}}}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.Data("GET", "/x", "200")
+	if !errors.Is(err, ErrUnknownSchema) || err.Error() != "GET /x: 200 response: unknown schema #/components/schemas/Gone" {
+		t.Fatalf("err = %v", err)
 	}
 }
 
@@ -154,7 +179,7 @@ func TestAnUnknownReferenceIsAnError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Request("POST", "/x"); err == nil || err.Error() != "POST /x: request body: unknown schema #/components/schemas/Gone" {
+	if _, err := s.Request("POST", "/x"); !errors.Is(err, ErrUnknownSchema) || err.Error() != "POST /x: request body: unknown schema #/components/schemas/Gone" {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -165,7 +190,7 @@ func TestAnUnknownReferenceDeeperDownIsAnError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Request("POST", "/x"); err == nil || err.Error() != "POST /x: request body: a: unknown schema #/components/schemas/Gone" {
+	if _, err := s.Request("POST", "/x"); !errors.Is(err, ErrUnknownSchema) || err.Error() != "POST /x: request body: a: unknown schema #/components/schemas/Gone" {
 		t.Fatalf("err = %v", err)
 	}
 }

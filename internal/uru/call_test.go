@@ -232,3 +232,32 @@ func TestUntilPollsUntilDoneAndPassesOnAnError(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestUntilStopsWhenTheContextEnds(t *testing.T) {
+	c := apiClient(t, func(http.ResponseWriter, *http.Request) {})
+	c.poll, c.taskTimeout = time.Millisecond, time.Second
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	checks := 0
+	err := c.Until(ctx, "x", func() (bool, error) { checks++; return false, nil })
+	if !errors.Is(err, context.Canceled) || checks != 1 {
+		t.Fatalf("err %v after %d checks, want context.Canceled after 1", err, checks)
+	}
+}
+
+func TestA300IsAnAPIError(t *testing.T) {
+	c := apiClient(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusMultipleChoices) })
+	var apiErr *APIError
+	if _, err := c.Call(t.Context(), http.MethodGet, "/x", nil, nil); !errors.As(err, &apiErr) || apiErr.Status != 300 {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestVersionRefusesDataOfAnotherShape(t *testing.T) {
+	c := apiClient(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{"data":"0.6.0"}`)) })
+	_, err := c.Version(t.Context())
+	var typeErr *json.UnmarshalTypeError
+	if !errors.As(err, &typeErr) || !strings.HasPrefix(err.Error(), "decode GET /api/v1/version: ") {
+		t.Fatalf("err = %v", err)
+	}
+}

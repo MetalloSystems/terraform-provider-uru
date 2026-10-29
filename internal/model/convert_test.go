@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/json"
+	"errors"
 	"math/big"
 	"reflect"
 	"strings"
@@ -264,7 +265,7 @@ func TestFromJSONKeepsAnEmptyListTheAPILeftOut(t *testing.T) {
 		tftypes.NewValue(tftypes.List{ElementType: tftypes.String}, []tftypes.Value{s("a")}),
 		{},
 	} {
-		if got, _ := a.FromJSON(nil, prior); !got.IsNull() {
+		if got, _ := a.FromJSON(nil, prior); !got.Equal(nullOf(tftypes.List{ElementType: tftypes.String})) {
 			t.Errorf("FromJSON(null) with prior %s = %s, want null", prior, got)
 		}
 	}
@@ -301,5 +302,24 @@ func TestToJSONNamesTheNestedValueItCannotSend(t *testing.T) {
 	_, _, err = lst.ToJSON(tftypes.NewValue(tftypes.List{ElementType: tftypes.String}, []tftypes.Value{s("x")}))
 	if err == nil || !strings.HasPrefix(err.Error(), "l: ") {
 		t.Fatalf("list: err = %v", err)
+	}
+}
+
+func TestDiffersTellsANullListFromAnEmptyOne(t *testing.T) {
+	typ := tftypes.List{ElementType: tftypes.String}
+	empty := tftypes.NewValue(typ, []tftypes.Value{})
+	if !Differs(nullOf(typ), empty) || !Differs(empty, nullOf(typ)) || !Differs(empty, unknown(typ)) {
+		t.Fatal("null, empty and unknown lists differ")
+	}
+}
+
+func TestToJSONSendsABoolean(t *testing.T) {
+	b := &Attr{Name: "on", Type: "boolean"}
+	if got, ok, err := b.ToJSON(tftypes.NewValue(tftypes.Bool, true)); got != true || !ok || err != nil {
+		t.Fatalf("ToJSON(true) = %v %v %v", got, ok, err)
+	}
+	_, _, err := b.ToJSON(s("yes"))
+	if err == nil || errors.Unwrap(err) == nil || !strings.HasPrefix(err.Error(), "on: ") {
+		t.Fatalf("err = %v, want the cause wrapped and named", err)
 	}
 }

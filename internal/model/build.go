@@ -6,7 +6,6 @@ package model
 import (
 	"maps"
 	"slices"
-	"sort"
 
 	"github.com/metallosystems/terraform-provider-uru/internal/apispec"
 )
@@ -109,12 +108,11 @@ func Build(r Resource) *Attr {
 	all.addRead(r)
 	root := &Attr{Type: "object"}
 	for name, e := range all {
-		if a := merge(name, e.write, e.read, e.required, r.Sensitive); a != nil {
-			a.ReadName, a.Replace = e.readName, e.inCreate && !e.updated
+		if a := merge(name, e.write, e.read, r.Sensitive); a != nil {
+			a.ReadName, a.Required, a.Replace = e.readName, e.required, e.inCreate && !e.updated
 			root.Attrs = append(root.Attrs, a)
 		}
 	}
-	sortAttrs(root.Attrs)
 	return root
 }
 
@@ -127,7 +125,6 @@ func (a *Attr) Writable(s Source) []Field {
 			out = append(out, Field{Field: field, Attr: c, Required: slices.Contains(s.Schema.Required, field)})
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Field < out[j].Field })
 	return out
 }
 
@@ -157,7 +154,7 @@ func rename(renames map[string]string, field string) string {
 
 // merge is the attribute for a field written as w and read as r, either nil,
 // or nil itself when the spec gives the field no shape the provider can hold.
-func merge(name string, w, r *apispec.Schema, required bool, sensitive map[string]bool) *Attr {
+func merge(name string, w, r *apispec.Schema, sensitive map[string]bool) *Attr {
 	either := w
 	if either == nil {
 		either = r
@@ -167,14 +164,14 @@ func merge(name string, w, r *apispec.Schema, required bool, sensitive map[strin
 	}
 	a := &Attr{
 		Name: name, Type: either.Type, Description: description(w, r), ReadName: name,
-		Required: required, Write: w != nil, Read: r != nil, Sensitive: sensitive[name],
+		Write: w != nil, Read: r != nil, Sensitive: sensitive[name],
 	}
 	switch either.Type {
 	case "string", "integer", "number", "boolean":
 		return a
 	case "array":
 		a.Type = "list"
-		a.Elem = merge("", items(w), items(r), false, sensitive)
+		a.Elem = merge("", items(w), items(r), sensitive)
 		return orNil(a, a.Elem != nil)
 	case "object":
 		a.Attrs = mergeObject(w, r, sensitive)
@@ -186,20 +183,16 @@ func merge(name string, w, r *apispec.Schema, required bool, sensitive map[strin
 func mergeObject(w, r *apispec.Schema, sensitive map[string]bool) []*Attr {
 	var out []*Attr
 	for name := range union(props(w), props(r)) {
-		var required bool
-		if w != nil {
-			required = slices.Contains(w.Required, name)
-		}
-		if c := merge(name, props(w)[name], props(r)[name], required, sensitive); c != nil {
+		if c := merge(name, props(w)[name], props(r)[name], sensitive); c != nil {
+			c.Required = w != nil && slices.Contains(w.Required, name)
 			out = append(out, c)
 		}
 	}
-	sortAttrs(out)
 	return out
 }
 
 func items(s *apispec.Schema) *apispec.Schema {
-	if s == nil || s.Items == nil || s.Items.Type == "" {
+	if s == nil {
 		return nil
 	}
 	return s.Items
@@ -222,19 +215,11 @@ func description(w, r *apispec.Schema) string {
 	return ""
 }
 
-func union(a, b map[string]*apispec.Schema) map[string]bool {
-	out := map[string]bool{}
-	for k := range a {
-		out[k] = true
-	}
-	for k := range b {
-		out[k] = true
-	}
+func union(a, b map[string]*apispec.Schema) map[string]*apispec.Schema {
+	out := map[string]*apispec.Schema{}
+	maps.Copy(out, a)
+	maps.Copy(out, b)
 	return out
-}
-
-func sortAttrs(attrs []*Attr) {
-	sort.Slice(attrs, func(i, j int) bool { return attrs[i].Name < attrs[j].Name })
 }
 
 // Readable is a copy of the tree holding only the attributes the read returns.

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/metallosystems/terraform-provider-uru/internal/apispec"
@@ -58,19 +59,15 @@ func names(a *Attr) []string {
 	for _, c := range a.Attrs {
 		out = append(out, c.Name)
 	}
+	slices.Sort(out)
 	return out
 }
 
 func TestBuildMergesRequestsAndTheRead(t *testing.T) {
 	root := Build(vm())
 	want := []string{"cluster_id", "disks", "ha_priority", "id", "name", "nested", "secret", "status", "tags", "vcpus"}
-	if got := names(root); len(got) != len(want) {
+	if got := names(root); !slices.Equal(got, want) {
 		t.Fatalf("attributes = %v, want %v", got, want)
-	}
-	for i, n := range want {
-		if root.Attrs[i].Name != n {
-			t.Fatalf("attributes = %v, want %v, sorted", names(root), want)
-		}
 	}
 	for name, w := range map[string]Attr{
 		"id":          {Type: "string", Read: true, ReadName: "uuid", Description: "The id."},
@@ -176,5 +173,22 @@ func TestReadableKeepsOnlyWhatTheReadReturns(t *testing.T) {
 	}
 	if root.Child("cluster_id") == nil || attr(t, root, "disks").Elem.Child("format") == nil {
 		t.Fatal("Readable must not change the tree it copies")
+	}
+}
+
+func TestBuildTakesTheReadDescriptionWhenTheRequestHasNone(t *testing.T) {
+	r := Resource{
+		Create: Source{Schema: object(map[string]*apispec.Schema{"name": str("")})},
+		Read:   object(map[string]*apispec.Schema{"name": str("The name.")}),
+	}
+	if got := attr(t, Build(r), "name").Description; got != "The name." {
+		t.Fatalf("description = %q", got)
+	}
+}
+
+func TestBuildKeepsAnObjectOfOneField(t *testing.T) {
+	r := Resource{Read: object(map[string]*apispec.Schema{"ha": object(map[string]*apispec.Schema{"on": {Type: "boolean"}})})}
+	if ha := attr(t, Build(r), "ha"); len(ha.Attrs) != 1 || ha.Attrs[0].Name != "on" {
+		t.Fatalf("ha = %+v", ha)
 	}
 }

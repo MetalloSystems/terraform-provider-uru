@@ -52,7 +52,7 @@ func (a *Attr) FromJSON(v any, prior tftypes.Value) (tftypes.Value, error) {
 // null is the value of a field the read left out. Uru leaves out an empty
 // list, so a list prior holds empty stays empty rather than turning null.
 func (a *Attr) null(prior tftypes.Value) tftypes.Value {
-	if a.Type == "list" && isEmptyList(prior) {
+	if isEmptyList(prior) {
 		return prior
 	}
 	return tftypes.NewValue(a.TFType(), nil)
@@ -85,8 +85,8 @@ func numberFromJSON(v any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, _, err := big.ParseFloat(string(num), 10, 512, big.ToNearestEven)
-	if err != nil {
+	f, ok := new(big.Float).SetString(string(num))
+	if !ok {
 		return nil, fmt.Errorf("%s is not a number", num)
 	}
 	return f, nil
@@ -145,7 +145,7 @@ func Get(v tftypes.Value, name string) tftypes.Value {
 }
 
 func isEmptyList(v tftypes.Value) bool {
-	return v.Type() != nil && v.IsKnown() && !v.IsNull() && len(elems(v)) == 0
+	return !v.IsNull() && v.IsKnown() && len(elems(v)) == 0
 }
 
 // known is v, or a null of type t when v is missing or unknown.
@@ -156,19 +156,17 @@ func known(v tftypes.Value, t tftypes.Type) tftypes.Value {
 	return v
 }
 
+// elems is a list's elements, none when it is unknown or not a list.
 func elems(v tftypes.Value) []tftypes.Value {
 	var out []tftypes.Value
-	if v.Type() != nil && v.IsKnown() {
-		_ = v.As(&out)
-	}
+	_ = v.As(&out)
 	return out
 }
 
+// fields is an object's attributes, none when it is unknown or not an object.
 func fields(v tftypes.Value) map[string]tftypes.Value {
 	var out map[string]tftypes.Value
-	if v.Type() != nil && v.IsKnown() {
-		_ = v.As(&out)
-	}
+	_ = v.As(&out)
 	return out
 }
 
@@ -189,10 +187,12 @@ func (a *Attr) toJSON(v tftypes.Value) (any, error) {
 	switch a.Type {
 	case "string":
 		var s string
-		return s, v.As(&s)
+		err := v.As(&s)
+		return s, err
 	case "boolean":
 		var b bool
-		return b, v.As(&b)
+		err := v.As(&b)
+		return b, err
 	case "list":
 		return a.listToJSON(v)
 	case "object":
@@ -264,11 +264,11 @@ func Differs(plan, cur tftypes.Value) bool {
 }
 
 func knownDiffers(plan, cur tftypes.Value) bool {
-	if ps, cs := elems(plan), elems(cur); ps != nil || cs != nil {
-		return listDiffers(ps, cs)
-	}
-	if pf := fields(plan); pf != nil {
-		return fieldsDiffer(pf, fields(cur))
+	switch {
+	case plan.Type().Is(tftypes.List{}):
+		return listDiffers(elems(plan), elems(cur))
+	case plan.Type().Is(tftypes.Object{}):
+		return fieldsDiffer(fields(plan), fields(cur))
 	}
 	return !plan.Equal(cur)
 }

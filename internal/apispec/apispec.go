@@ -9,8 +9,12 @@ import (
 	"strings"
 )
 
-// ErrNoOperation is a method and path the spec does not describe.
-var ErrNoOperation = errors.New("no such operation")
+var (
+	// ErrNoOperation is a method and path the spec does not describe.
+	ErrNoOperation = errors.New("no such operation")
+	// ErrUnknownSchema is a $ref to a schema the spec does not hold.
+	ErrUnknownSchema = errors.New("unknown schema")
+)
 
 // Schema is a JSON schema with its references resolved. Type is one of
 // string, integer, number, boolean, array and object, or empty when the spec
@@ -131,9 +135,6 @@ func (s *Spec) resolve(r *raw) (*Schema, error) {
 }
 
 func (s *Spec) resolveProperties(props map[string]*raw) (map[string]*Schema, error) {
-	if len(props) == 0 {
-		return nil, nil
-	}
 	out := map[string]*Schema{}
 	for name, p := range props {
 		r, err := s.resolve(p)
@@ -158,7 +159,7 @@ func (s *Spec) deref(r *raw) (*raw, error) {
 	}
 	target := s.Components.Schemas[strings.TrimPrefix(r.Ref, "#/components/schemas/")]
 	if target == nil {
-		return nil, fmt.Errorf("unknown schema %s", r.Ref)
+		return nil, fmt.Errorf("%w %s", ErrUnknownSchema, r.Ref)
 	}
 	return s.deref(target)
 }

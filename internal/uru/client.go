@@ -186,9 +186,6 @@ func (c *Client) Call(ctx context.Context, method, path string, query url.Values
 // newRequest builds call ("METHOD /api/v1/path") against target.
 func newRequest(ctx context.Context, call, target string, query url.Values, body any) (*http.Request, error) {
 	method, _, _ := strings.Cut(call, " ")
-	if len(query) > 0 {
-		target += "?" + query.Encode()
-	}
 	var reader io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -201,6 +198,7 @@ func newRequest(ctx context.Context, call, target string, query url.Values, body
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", call, err)
 	}
+	req.URL.RawQuery = query.Encode()
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

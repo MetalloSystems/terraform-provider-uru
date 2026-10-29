@@ -16,7 +16,7 @@ import (
 )
 
 func resourceSchema(k *kind) schema.Schema {
-	return schema.Schema{Description: k.def.description, Attributes: resourceAttributes(k.root, true, true)}
+	return schema.Schema{Description: k.def.description, Attributes: resourceAttributes(k.root, true)}
 }
 
 // flags is how Terraform treats an attribute. keep holds a computed value
@@ -25,8 +25,10 @@ type flags struct {
 	required, optional, computed, keep, replace bool
 }
 
-func flagsOf(a *model.Attr, writable, top bool) flags {
-	if !writable || !a.Write {
+// flagsOf is how Terraform treats a. A field of an object no request writes
+// is never written itself, so a.Write alone decides.
+func flagsOf(a *model.Attr, top bool) flags {
+	if !a.Write {
 		return flags{computed: true, keep: top && a.Name == "id"}
 	}
 	f := flags{replace: a.Replace}
@@ -52,23 +54,22 @@ func modifiers[T any](f flags, keep, replace func() T) []T {
 	return out
 }
 
-func resourceAttributes(a *model.Attr, writable, top bool) map[string]schema.Attribute {
+func resourceAttributes(a *model.Attr, top bool) map[string]schema.Attribute {
 	out := map[string]schema.Attribute{}
 	for _, c := range a.Attrs {
-		out[c.Name] = resourceAttribute(c, writable, top)
+		out[c.Name] = resourceAttribute(c, top)
 	}
 	return out
 }
 
-func resourceAttribute(a *model.Attr, writable, top bool) schema.Attribute {
-	f := flagsOf(a, writable, top)
-	writable = writable && a.Write
+func resourceAttribute(a *model.Attr, top bool) schema.Attribute {
+	f := flagsOf(a, top)
 	switch a.Type {
 	case "list":
 		if a.Elem.Type == "object" {
 			return schema.ListNestedAttribute{
 				Description: a.Description, Required: f.required, Optional: f.optional, Computed: f.computed, Sensitive: a.Sensitive,
-				NestedObject:  schema.NestedAttributeObject{Attributes: resourceAttributes(a.Elem, writable, false)},
+				NestedObject:  schema.NestedAttributeObject{Attributes: resourceAttributes(a.Elem, false)},
 				PlanModifiers: modifiers(f, listplanmodifier.UseStateForUnknown, listplanmodifier.RequiresReplace),
 			}
 		}
@@ -79,7 +80,7 @@ func resourceAttribute(a *model.Attr, writable, top bool) schema.Attribute {
 	case "object":
 		return schema.SingleNestedAttribute{
 			Description: a.Description, Required: f.required, Optional: f.optional, Computed: f.computed, Sensitive: a.Sensitive,
-			Attributes:    resourceAttributes(a, writable, false),
+			Attributes:    resourceAttributes(a, false),
 			PlanModifiers: modifiers(f, objectplanmodifier.UseStateForUnknown, objectplanmodifier.RequiresReplace),
 		}
 	}
