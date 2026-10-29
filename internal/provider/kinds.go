@@ -26,6 +26,10 @@ type definition struct {
 	updates     []operation
 	readRenames map[string]string
 	sensitive   []string
+	// ready, when set, tells from a read whether a created resource can be
+	// used yet. A create waits for it, so what depends on the resource in
+	// the same apply does not find it unusable.
+	ready func(data any) bool
 }
 
 // operation is a request that changes some of a resource's attributes. Its
@@ -88,6 +92,7 @@ var definitions = []definition{
 			{method: http.MethodPatch, path: "/datastores/{id}/folder"},
 		},
 		sensitive: []string{"ceph_secret"},
+		ready:     reportedByEveryNode,
 	},
 	{
 		name:        "folder",
@@ -99,6 +104,19 @@ var definitions = []definition{
 			{method: http.MethodPatch, path: "/folders/{id}/parent"},
 		},
 	},
+}
+
+// reportedByEveryNode reports whether every node of a datastore said whether
+// it can serve it. Until a node has, no VM disk is placed there.
+func reportedByEveryNode(data any) bool {
+	m, _ := data.(map[string]any)
+	nodes, _ := m["nodes"].([]any)
+	for _, n := range nodes {
+		if node, _ := n.(map[string]any); node["state"] == "unreported" {
+			return false
+		}
+	}
+	return true
 }
 
 // kind is a definition with what the spec says about it.

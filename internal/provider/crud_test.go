@@ -1,15 +1,18 @@
 package provider
 
 import (
+	"encoding/json"
 	"errors"
 	"math/big"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 
+	"github.com/metallosystems/terraform-provider-uru/internal/model"
 	"github.com/metallosystems/terraform-provider-uru/internal/uru"
 )
 
@@ -34,14 +37,14 @@ func TestCreateSendsThePlanReadsBackAndAppliesWhatTheCreateCannotSet(t *testing.
 	if err != nil || len(warnings) != 0 {
 		t.Fatalf("create: %v %v", err, warnings)
 	}
-	if got, want := f.callLog(), []string{"POST /api/v1/things", "GET /api/v1/things/th-1", "PUT /api/v1/things/th-1/label", "GET /api/v1/things/th-1"}; !slices.Equal(got, want) {
+	if got, want := f.callLog(), []string{"POST /api/v1/things", "GET /api/v1/things/th-1", "GET /api/v1/things/th-1", "PUT /api/v1/things/th-1/label", "GET /api/v1/things/th-1"}; !slices.Equal(got, want) {
 		t.Fatalf("calls = %v, want %v", got, want)
 	}
 	if want := map[string]any{"name": "box", "size": float64(3), "zone": "eu", "token": "t0k"}; !reflect.DeepEqual(f.bodies[0], want) {
 		t.Fatalf("create body = %v, want %v", f.bodies[0], want)
 	}
-	if want := map[string]any{"text": "blue"}; !reflect.DeepEqual(f.bodies[2], want) {
-		t.Fatalf("label body = %v, want %v", f.bodies[2], want)
+	if want := map[string]any{"text": "blue"}; !reflect.DeepEqual(f.bodies[3], want) {
+		t.Fatalf("label body = %v, want %v", f.bodies[3], want)
 	}
 	for name, want := range map[string]tftypes.Value{
 		"id": str("th-1"), "name": str("box"), "state": str("ready"), "label": str("blue"), "token": str("t0k"), "size": num(3),
@@ -389,5 +392,64 @@ func TestLookupReportsAFailedList(t *testing.T) {
 	f.garbled, f.broken = "", "/things"
 	if _, err := k.lookup(t.Context(), c, "", "box"); err == nil || err.Error() != "GET /api/v1/things: 500: database is down" {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestCreateWaitsUntilTheResourceIsReady(t *testing.T) {
+	k := thingKind(t)
+	f := newFakeThings()
+	f.pending = 3
+	c := f.serve(t)
+	state, _, err := k.create(t.Context(), c, createPlan(k))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := get(t, state, "state"); !got.Equal(str("ready")) {
+		t.Fatalf("state = %s, want the create to wait until it is ready", got)
+	}
+	if calls := f.callLog(); !slices.Equal(calls[:4], []string{"POST /api/v1/things", "GET /api/v1/things/th-1", "GET /api/v1/things/th-1", "GET /api/v1/things/th-1"}) {
+		t.Fatalf("calls = %v", calls)
+	}
+}
+
+func TestCreateKeepsAResourceThatNeverGotReady(t *testing.T) {
+	k := thingKind(t)
+	f := newFakeThings()
+	f.pending = 1 << 30
+	srv := f.url(t)
+	c, err := uru.New(t.Context(), uru.Config{Endpoint: srv, ClientID: "ci", ClientSecret: "s3cret", TaskPoll: time.Millisecond, TaskTimeout: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, _, err := k.create(t.Context(), c, createPlan(k))
+	if err == nil || err.Error() != "still waiting for uru_thing th-1 to be ready after 20ms" {
+		t.Fatalf("err = %v", err)
+	}
+	if got := get(t, state, "id"); !got.Equal(str("th-1")) {
+		t.Fatalf("state id = %s, want the thing kept, so Terraform taints it", got)
+	}
+	f.broken = "/things/th-1"
+	if err := k.settle(t.Context(), c, "th-1"); err == nil || err.Error() != "GET /api/v1/things/th-1: 500: database is down" {
+		t.Fatalf("settle: err = %v", err)
+	}
+}
+
+func TestADatastoreIsReadyOnceEveryNodeReportedIt(t *testing.T) {
+	ready := builtKinds(t)["datastore"].def.ready
+	for name, tc := range map[string]struct {
+		doc  string
+		want bool
+	}{
+		"no nodes":       {`{"nodes": []}`, true},
+		"all reported":   {`{"nodes": [{"state": "mounted"}, {"state": "offline"}]}`, true},
+		"one unreported": {`{"nodes": [{"state": "mounted"}, {"state": "unreported"}]}`, false},
+	} {
+		v, err := model.Decode(json.RawMessage(tc.doc))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := ready(v); got != tc.want {
+			t.Errorf("%s: ready = %v, want %v", name, got, tc.want)
+		}
 	}
 }

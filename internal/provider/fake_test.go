@@ -66,6 +66,7 @@ var thingDefinition = definition{
 		{method: http.MethodPut, path: "/things/{id}/label", renames: map[string]string{"text": "label"}},
 	},
 	sensitive: []string{"token"},
+	ready:     func(v any) bool { return v.(map[string]any)["state"] != "pending" },
 }
 
 func thingKind(t *testing.T) *kind {
@@ -96,8 +97,10 @@ type fakeThings struct {
 	// broken answers GET of that path with 500, garbled with data that is
 	// not what the spec says.
 	broken, garbled string
-	calls           []string
-	bodies          []map[string]any
+	// pending is how many reads a new thing answers with state pending.
+	pending int
+	calls   []string
+	bodies  []map[string]any
 }
 
 func newFakeThings() *fakeThings {
@@ -189,6 +192,9 @@ func (f *fakeThings) create(body map[string]any) (int, any) {
 	f.next++
 	id := fmt.Sprintf("th-%d", f.next)
 	th := map[string]any{"id": id, "name": body["name"], "size": body["size"], "zone": body["zone"], "state": "ready", "label": "", "tags": []any{}}
+	if f.pending > 0 {
+		th["state"], th["pending"] = "pending", f.pending
+	}
 	if th["size"] == nil {
 		th["size"] = 1
 	}
@@ -218,7 +224,7 @@ func (f *fakeThings) task() string {
 func (f *fakeThings) change(method string, parts []string, th map[string]any, body map[string]any) (int, any) {
 	switch {
 	case method == http.MethodGet:
-		return http.StatusOK, th
+		return http.StatusOK, settle(th)
 	case method == http.MethodDelete:
 		delete(f.things, parts[1])
 	case len(parts) == 2:
@@ -235,6 +241,18 @@ func (f *fakeThings) change(method string, parts []string, th map[string]any, bo
 		return http.StatusAccepted, map[string]any{"task_id": f.task()}
 	}
 	return http.StatusOK, th
+}
+
+// settle counts one read of a pending thing, which is ready after its last.
+func settle(th map[string]any) map[string]any {
+	if n, ok := th["pending"].(int); ok {
+		th["pending"] = n - 1
+		if n == 1 {
+			th["state"] = "ready"
+			delete(th, "pending")
+		}
+	}
+	return th
 }
 
 func (f *fakeThings) callLog() []string {

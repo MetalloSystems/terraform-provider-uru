@@ -185,7 +185,7 @@ func TestWaitTaskGivesUpAtItsDeadline(t *testing.T) {
 		t.Fatalf("Config.TaskTimeout = %s, want it used", got)
 	}
 	_, err := c.WaitTask(t.Context(), "t1")
-	if err == nil || err.Error() != "task t1 still running after 20ms" {
+	if err == nil || err.Error() != "still waiting for task t1 to end after 20ms" {
 		t.Fatalf("err = %v", err)
 	}
 	if *polls < 2 {
@@ -213,5 +213,22 @@ func TestNewSetsTheTaskDefaults(t *testing.T) {
 	}
 	if c.poll != time.Second || c.taskTimeout != TaskTimeout || TaskTimeout != 30*time.Minute {
 		t.Fatalf("poll %s, task timeout %s", c.poll, c.taskTimeout)
+	}
+}
+
+func TestUntilPollsUntilDoneAndPassesOnAnError(t *testing.T) {
+	c := apiClient(t, func(http.ResponseWriter, *http.Request) {})
+	n := 0
+	if err := c.Until(t.Context(), "x", func() (bool, error) { n++; return n == 3, nil }); err != nil || n != 3 {
+		t.Fatalf("err %v after %d checks, want nil after 3", err, n)
+	}
+	boom := errors.New("boom")
+	if err := c.Until(t.Context(), "x", func() (bool, error) { return false, boom }); !errors.Is(err, boom) {
+		t.Fatalf("err = %v, want the check's error", err)
+	}
+	c.taskTimeout = 10 * time.Millisecond
+	err := c.Until(t.Context(), "the datastore to mount", func() (bool, error) { return false, nil })
+	if err == nil || err.Error() != "still waiting for the datastore to mount after 10ms" {
+		t.Fatalf("err = %v", err)
 	}
 }

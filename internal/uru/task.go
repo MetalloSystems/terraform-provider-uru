@@ -33,17 +33,29 @@ func (e *TaskError) Error() string {
 // outcome warning is a success. A failed one is a *TaskError, and one still
 // running after TaskTimeout is an error too.
 func (c *Client) WaitTask(ctx context.Context, id string) (Task, error) {
+	var task Task
+	err := c.Until(ctx, "task "+id+" to end", func() (bool, error) {
+		var err error
+		task, err = c.task(ctx, id)
+		return task.Status == "done", err
+	})
+	return task, err
+}
+
+// Until calls done at the task polling interval until it reports done or
+// fails, for up to TaskTimeout. what names what it waits for in the error.
+func (c *Client) Until(ctx context.Context, what string, done func() (bool, error)) error {
 	deadline := time.Now().Add(c.taskTimeout)
 	for {
-		task, err := c.task(ctx, id)
-		if err != nil || task.Status == "done" {
-			return task, err
+		ok, err := done()
+		if err != nil || ok {
+			return err
 		}
 		if !time.Now().Before(deadline) {
-			return task, fmt.Errorf("task %s still running after %s", id, c.taskTimeout)
+			return fmt.Errorf("still waiting for %s after %s", what, c.taskTimeout)
 		}
 		if err := c.pause(ctx); err != nil {
-			return task, err
+			return err
 		}
 	}
 }

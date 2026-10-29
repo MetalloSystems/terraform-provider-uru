@@ -25,6 +25,9 @@ func (k *kind) create(ctx context.Context, c *uru.Client, plan tftypes.Value) (t
 		return none, nil, err
 	}
 	warnings, err := wait(ctx, c, task)
+	if err == nil {
+		err = k.settle(ctx, c, id)
+	}
 	if err != nil {
 		state, _, _ := k.read(ctx, c, id, plan)
 		return state, nil, err
@@ -47,6 +50,25 @@ func (k *kind) post(ctx context.Context, c *uru.Client, plan tftypes.Value) (id,
 		return "", "", err
 	}
 	return k.created(res)
+}
+
+// settle waits until a created resource is ready, when its kind says when.
+// One that is gone is left to the read that follows to report.
+func (k *kind) settle(ctx context.Context, c *uru.Client, id string) error {
+	if k.def.ready == nil {
+		return nil
+	}
+	return c.Until(ctx, k.typeName()+" "+id+" to be ready", func() (bool, error) {
+		res, err := c.Call(ctx, http.MethodGet, at(k.item(), id), nil, nil)
+		if uru.IsNotFound(err) {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		v, err := model.Decode(res.Data)
+		return err == nil && k.def.ready(v), err
+	})
 }
 
 func (k *kind) readCreated(ctx context.Context, c *uru.Client, id string, plan tftypes.Value) (tftypes.Value, error) {
