@@ -192,7 +192,7 @@ func (k *kind) read(ctx context.Context, c *uru.Client, id string, prior tftypes
 func fromData(root *model.Attr, data json.RawMessage, prior tftypes.Value) (tftypes.Value, error) {
 	v, err := model.Decode(data)
 	if err != nil {
-		return tftypes.NewValue(root.TFType(), nil), err
+		return tftypes.Value{}, err
 	}
 	return root.FromJSON(v, prior)
 }
