@@ -200,6 +200,8 @@ func (m *merger) merge(path, name string, w, r *apispec.Schema) *Attr {
 		either = r
 	}
 	if either == nil {
+		// Only a list whose items have no schema gets here.
+		m.skipped = append(m.skipped, path)
 		return nil
 	}
 	a := &Attr{
@@ -221,20 +223,15 @@ func (m *merger) merge(path, name string, w, r *apispec.Schema) *Attr {
 func (m *merger) list(path string, a *Attr, w, r *apispec.Schema) *Attr {
 	a.Type = "list"
 	a.Elem = m.merge(path, "", items(w), items(r))
-	m.skipIf(a.Elem == nil && items(w) == nil && items(r) == nil, path)
 	return orNil(a, a.Elem != nil)
 }
 
 func (m *merger) objectAttr(path string, a *Attr, w, r *apispec.Schema) *Attr {
 	a.Attrs = m.object(path, w, r)
-	m.skipIf(len(union(props(w), props(r))) == 0, path)
-	return orNil(a, len(a.Attrs) > 0)
-}
-
-func (m *merger) skipIf(skip bool, path string) {
-	if skip {
+	if len(union(props(w), props(r))) == 0 {
 		m.skipped = append(m.skipped, path)
 	}
+	return orNil(a, len(a.Attrs) > 0)
 }
 
 func (m *merger) object(path string, w, r *apispec.Schema) []*Attr {

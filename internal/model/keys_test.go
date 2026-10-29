@@ -106,3 +106,37 @@ func TestBuildReportsWhatItLeftOut(t *testing.T) {
 		t.Fatalf("nested Skipped = %v", got)
 	}
 }
+
+func TestBuildReportsEachListOfNothingOnce(t *testing.T) {
+	r := Resource{
+		Create: Source{Schema: object(map[string]*apispec.Schema{"w": {Type: "array"}})},
+		Read:   object(map[string]*apispec.Schema{"a": list(&apispec.Schema{}), "b": {Type: "array"}}),
+	}
+	if got := Build(r).Skipped; !slices.Equal(got, []string{"a", "b", "w"}) {
+		t.Fatalf("Skipped = %v", got)
+	}
+}
+
+func TestRequiredIgnoresWhatDoesNotExist(t *testing.T) {
+	root := Build(Resource{
+		Create:   Source{Schema: object(map[string]*apispec.Schema{"name": str(""), "disks": list(object(map[string]*apispec.Schema{"serial": str("")}))})},
+		Required: []string{"nope.x", "name.x", "disks.nope"},
+	})
+	if root.Child("disks").Elem.Child("serial").Required {
+		t.Fatal("only a named field is required")
+	}
+}
+
+func TestFillKeepsKnownValuesAndPairsNoEmptyKey(t *testing.T) {
+	disks := keyed().Child("disks")
+	cur := disksOf(keyedDisk("b", "d2", "", 2), keyedDisk("", "d9", "", 9))
+	plan := disksOf(keyedDisk("b", "?", "", 7), keyedDisk("", "?", "", 9))
+	want := disksOf(keyedDisk("b", "d2", "", 7), keyedDisk("", "?", "", 9))
+	if got := disks.Fill(plan, cur); !got.Equal(want) {
+		t.Fatalf("Fill =\n%s\nwant\n%s", got, want)
+	}
+	null := tftypes.NewValue(tftypes.List{ElementType: disks.Elem.TFType()}, nil)
+	if got := disks.Fill(null, cur); !got.Equal(null) {
+		t.Fatalf("Fill of a null list = %s", got)
+	}
+}

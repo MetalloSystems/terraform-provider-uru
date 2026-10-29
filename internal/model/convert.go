@@ -117,17 +117,16 @@ func (a *Attr) listFromJSON(v any, prior tftypes.Value) (any, error) {
 
 // pairer hands out the prior element each element is paired with: the first
 // one not yet taken with the same key in a keyed list, else the one at the
-// same index.
+// same index. No match is the zero Value, which reads as null.
 type pairer struct {
 	keyed bool
 	keys  []string
 	vals  []tftypes.Value
 	taken []bool
-	none  tftypes.Value
 }
 
 func (a *Attr) pairer(priors []tftypes.Value) *pairer {
-	p := &pairer{keyed: a.Key != "", vals: priors, taken: make([]bool, len(priors)), none: tftypes.NewValue(a.Elem.TFType(), nil)}
+	p := &pairer{keyed: a.Key != "", vals: priors, taken: make([]bool, len(priors))}
 	for _, v := range priors {
 		p.keys = append(p.keys, a.valueKey(v))
 	}
@@ -145,7 +144,7 @@ func (p *pairer) at(i int) tftypes.Value {
 	if i < len(p.vals) {
 		return p.vals[i]
 	}
-	return p.none
+	return tftypes.Value{}
 }
 
 func (p *pairer) byKey(key string) tftypes.Value {
@@ -155,7 +154,7 @@ func (p *pairer) byKey(key string) tftypes.Value {
 			return p.vals[j]
 		}
 	}
-	return p.none
+	return tftypes.Value{}
 }
 
 func (a *Attr) jsonKey(item any) string {
