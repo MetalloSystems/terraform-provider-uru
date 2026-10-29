@@ -2,10 +2,10 @@ package provider
 
 import (
 	"errors"
-
-	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	"slices"
 	"testing"
+
+	"github.com/hashicorp/terraform-plugin-go/tftypes"
 
 	"github.com/metallosystems/terraform-provider-uru/internal/apispec"
 	"github.com/metallosystems/terraform-provider-uru/internal/model"
@@ -167,6 +167,7 @@ func TestReplacesOnlyAWriteOnlyCreateFieldTheStateHeld(t *testing.T) {
 		"token changed":         {v(map[string]tftypes.Value{"token": str("b")}), v(map[string]tftypes.Value{"token": str("a")}), "token"},
 		"token kept":            {v(map[string]tftypes.Value{"token": str("a")}), v(map[string]tftypes.Value{"token": str("a")}), ""},
 		"token after an import": {v(map[string]tftypes.Value{"token": str("b")}), v(nil), ""},
+		"token removed":         {v(nil), v(map[string]tftypes.Value{"token": str("a")}), ""},
 		"zone, read back":       {v(map[string]tftypes.Value{"zone": str("us")}), v(map[string]tftypes.Value{"zone": str("eu")}), ""},
 		"note, updatable":       {v(map[string]tftypes.Value{"note": str("b")}), v(map[string]tftypes.Value{"note": str("a")}), ""},
 	} {

@@ -2,11 +2,11 @@ package provider
 
 import (
 	"fmt"
+	"net/http"
+	"net/url"
 
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
-	"net/http"
-	"net/url"
 
 	"github.com/metallosystems/terraform-provider-uru/internal/apispec"
 	"github.com/metallosystems/terraform-provider-uru/internal/model"
@@ -188,16 +188,20 @@ func buildKind(s *apispec.Spec, d definition) (*kind, error) {
 	return k, nil
 }
 
-// replaces is the write-only create-only fields plan changes from a value
-// state holds. Such a field has no attribute plan modifier: an import leaves
-// it null, since Uru never reads it back, and setting it then only records it.
+// replaces is the write-only create-only fields plan changes from one value
+// to another. Such a field has no attribute plan modifier: Uru never reads it
+// back, so an import leaves it null, and setting it then, or removing it from
+// the configuration, only records that.
 func (k *kind) replaces(plan, state tftypes.Value) path.Paths {
 	var out path.Paths
 	for _, a := range k.root.Attrs {
-		s := model.Get(state, a.Name)
-		if a.Replace && !a.Read && !s.IsNull() && !model.Get(plan, a.Name).Equal(s) {
+		if a.Replace && !a.Read && changesValue(model.Get(plan, a.Name), model.Get(state, a.Name)) {
 			out = append(out, path.Root(a.Name))
 		}
 	}
 	return out
+}
+
+func changesValue(plan, state tftypes.Value) bool {
+	return !plan.IsNull() && !state.IsNull() && !plan.Equal(state)
 }
