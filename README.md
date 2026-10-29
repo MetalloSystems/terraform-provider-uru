@@ -38,7 +38,7 @@ dir=~/.terraform.d/plugins/registry.metallo.systems/metallo/uru
 gh release download "v$version" -R MetalloSystems/terraform-provider-uru -p "terraform-provider-uru_${version}_$platform.zip" -D "$dir"
 ```
 
-With the zip there (on Windows the directory is `%APPDATA%\terraform.d\plugins\registry.metallo.systems\metallo\uru`), `terraform init` and `tofu init` find the provider without asking the registry and report it as unauthenticated. The `required_providers` block stays the same. The zip carries no signature check, so take it only from this repository's releases. Another location works through a `provider_installation { filesystem_mirror { ... } }` block in the CLI configuration.
+With the zip there, `terraform init` and `tofu init` find the provider without asking the registry and report it as unauthenticated. The `required_providers` block stays the same. The zip carries no signature check, so take it only from this repository's releases. On Windows, or for another directory, name it in a `provider_installation { filesystem_mirror { path = "..." } }` block in the CLI configuration.
 
 ## Create a service account
 
