@@ -1,9 +1,11 @@
 package provider
 
 import (
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
@@ -22,29 +24,30 @@ func TestResolveTakesAttributesOverEnvironment(t *testing.T) {
 	m := providerModel{
 		Endpoint:     types.StringValue("https://a.example"),
 		ClientID:     types.StringValue("id-a"),
-		ClientSecret: types.StringValue("secret-a"),
+		ClientSecret:  types.StringValue("secret-a"),
+		CACertificate: types.StringValue("ca-a"),
 	}
 	got, diags := resolve(m, env(map[string]string{
-		"URU_URL": "https://b.example", "URU_CLIENT_ID": "id-b", "URU_CLIENT_SECRET": "secret-b",
+		"URU_URL": "https://b.example", "URU_CLIENT_ID": "id-b", "URU_CLIENT_SECRET": "secret-b", "URU_CA_CERTIFICATE": "ca-b",
 	}))
 	if diags.HasError() {
 		t.Fatalf("diags: %v", diags)
 	}
-	want := settings{endpoint: "https://a.example", clientID: "id-a", clientSecret: "secret-a"}
+	want := settings{endpoint: "https://a.example", clientID: "id-a", clientSecret: "secret-a", caCertificate: "ca-a"}
 	if got != want {
 		t.Fatalf("resolve = %+v, want %+v", got, want)
 	}
 }
 
 func TestResolveFallsBackToEnvironment(t *testing.T) {
-	m := providerModel{Endpoint: types.StringNull(), ClientID: types.StringNull(), ClientSecret: types.StringNull()}
+	m := providerModel{Endpoint: types.StringNull(), ClientID: types.StringNull(), ClientSecret: types.StringNull(), CACertificate: types.StringNull()}
 	got, diags := resolve(m, env(map[string]string{
-		"URU_URL": "https://b.example", "URU_CLIENT_ID": "id-b", "URU_CLIENT_SECRET": "secret-b",
+		"URU_URL": "https://b.example", "URU_CLIENT_ID": "id-b", "URU_CLIENT_SECRET": "secret-b", "URU_CA_CERTIFICATE": "ca-b",
 	}))
 	if diags.HasError() {
 		t.Fatalf("diags: %v", diags)
 	}
-	want := settings{endpoint: "https://b.example", clientID: "id-b", clientSecret: "secret-b"}
+	want := settings{endpoint: "https://b.example", clientID: "id-b", clientSecret: "secret-b", caCertificate: "ca-b"}
 	if got != want {
 		t.Fatalf("resolve = %+v, want %+v", got, want)
 	}
@@ -234,4 +237,64 @@ func TestSchemasDescribeEveryAttribute(t *testing.T) {
 			t.Errorf("uru_version attribute %s has no description", name)
 		}
 	}
+}
+
+func TestResolveLeavesTheCACertificateOptional(t *testing.T) {
+	m := providerModel{
+		Endpoint: types.StringValue("https://a.example"), ClientID: types.StringValue("id"),
+		ClientSecret: types.StringValue("s"), CACertificate: types.StringNull(),
+	}
+	got, diags := resolve(m, env(nil))
+	if diags.HasError() {
+		t.Fatalf("diags: %v", diags)
+	}
+	if got.caCertificate != "" {
+		t.Fatalf("caCertificate = %q, want empty", got.caCertificate)
+	}
+}
+
+func TestResolveRefusesAnUnknownCACertificate(t *testing.T) {
+	m := providerModel{
+		Endpoint: types.StringValue("https://a.example"), ClientID: types.StringValue("id"),
+		ClientSecret: types.StringValue("s"), CACertificate: types.StringUnknown(),
+	}
+	_, diags := resolve(m, env(nil))
+	if diags.ErrorsCount() != 1 || !strings.HasPrefix(diags.Errors()[0].Detail(), "ca_certificate depends on a value") {
+		t.Fatalf("diags = %v, want one unknown-value error for ca_certificate", diags)
+	}
+}
+
+func TestProviderTrustsTheConfiguredCA(t *testing.T) {
+	srv := httptest.NewTLSServer(control(t).Config.Handler)
+	t.Cleanup(srv.Close)
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories,
+		Steps: []resource.TestStep{{
+			Config: `
+provider "uru" {
+  endpoint       = "` + srv.URL + `"
+  client_id      = "ci"
+  client_secret  = "s3cret"
+  ca_certificate = <<-EOT
+` + string(ca) + `EOT
+}
+
+data "uru_version" "this" {}
+`,
+			Check: resource.TestCheckResourceAttr("data.uru_version.this", "version", "0.6.0"),
+		}},
+	})
+}
+
+func TestProviderReportsACACertificateThatIsNotPEM(t *testing.T) {
+	srv := control(t)
+	t.Setenv("URU_CA_CERTIFICATE", "not a certificate")
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories,
+		Steps: []resource.TestStep{{
+			Config:      config(srv.URL, "s3cret"),
+			ExpectError: regexp.MustCompile(`Cannot sign in to Uru(.|\n)*holds no PEM certificate`),
+		}},
+	})
 }

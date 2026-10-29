@@ -45,7 +45,9 @@ output "uru_version" {
 }
 ```
 
-Each setting can come from the environment instead: `URU_URL`, `URU_CLIENT_ID` and `URU_CLIENT_SECRET`. A setting in the provider block wins over its variable. The provider signs in with the client credentials grant when Terraform first needs it, fails the plan when the credentials are refused, and fetches a new token before the old one expires.
+A control-plane appliance serves HTTPS with a certificate from a CA of its own, unless it was given a certificate for a DNS name. Then give the provider that CA's certificate, `ca_certificate = file("uru-ca.pem")`, which it trusts instead of the system's roots. Each request gives up after 30 seconds.
+
+Each setting can come from the environment instead: `URU_URL`, `URU_CLIENT_ID`, `URU_CLIENT_SECRET` and `URU_CA_CERTIFICATE` (the PEM itself). A setting in the provider block wins over its variable. The provider signs in with the client credentials grant when Terraform first needs it, fails the plan when the credentials are refused, and fetches a new token before the old one expires.
 
 ```sh
 export URU_URL=https://uru.example.com URU_CLIENT_ID=... URU_CLIENT_SECRET=...

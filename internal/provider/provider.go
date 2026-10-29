@@ -25,13 +25,15 @@ type uruProvider struct {
 type providerModel struct {
 	Endpoint     types.String `tfsdk:"endpoint"`
 	ClientID     types.String `tfsdk:"client_id"`
-	ClientSecret types.String `tfsdk:"client_secret"`
+	ClientSecret  types.String `tfsdk:"client_secret"`
+	CACertificate types.String `tfsdk:"ca_certificate"`
 }
 
 type settings struct {
-	endpoint     string
-	clientID     string
-	clientSecret string
+	endpoint      string
+	clientID      string
+	clientSecret  string
+	caCertificate string
 }
 
 // New returns the provider of a build: version is the release it was built as.
@@ -61,6 +63,11 @@ func (p *uruProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *
 				Optional:    true,
 				Sensitive:   true,
 			},
+			"ca_certificate": schema.StringAttribute{
+				Description: "PEM certificate of the CA the control plane's HTTPS certificate is issued by, trusted instead of the system's roots. " +
+					"A control-plane appliance uses a CA of its own unless it was given a certificate for a DNS name. Defaults to URU_CA_CERTIFICATE.",
+				Optional: true,
+			},
 		},
 	}
 }
@@ -73,7 +80,9 @@ func (p *uruProvider) Configure(ctx context.Context, req provider.ConfigureReque
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	client, err := uru.New(ctx, s.endpoint, s.clientID, s.clientSecret)
+	client, err := uru.New(ctx, uru.Config{
+		Endpoint: s.endpoint, ClientID: s.clientID, ClientSecret: s.clientSecret, CACertificate: s.caCertificate,
+	})
 	if err != nil {
 		resp.Diagnostics.AddError("Cannot sign in to Uru", err.Error())
 		return
@@ -93,7 +102,7 @@ func (p *uruProvider) DataSources(context.Context) []func() datasource.DataSourc
 // environment variable.
 func resolve(m providerModel, getenv func(string) string) (settings, diag.Diagnostics) {
 	var diags diag.Diagnostics
-	pick := func(attr string, v types.String, envVar string) string {
+	pick := func(attr string, v types.String, envVar string, required bool) string {
 		if v.IsUnknown() {
 			diags.AddAttributeError(path.Root(attr), "Unknown provider setting",
 				attr+" depends on a value Terraform does not know until apply: the provider needs it to plan")
@@ -103,16 +112,17 @@ func resolve(m providerModel, getenv func(string) string) (settings, diag.Diagno
 			return s
 		}
 		s := getenv(envVar)
-		if s == "" {
+		if s == "" && required {
 			diags.AddAttributeError(path.Root(attr), "Missing provider setting",
 				fmt.Sprintf("%s is not set: set it in the provider block or in %s", attr, envVar))
 		}
 		return s
 	}
 	s := settings{
-		endpoint:     pick("endpoint", m.Endpoint, "URU_URL"),
-		clientID:     pick("client_id", m.ClientID, "URU_CLIENT_ID"),
-		clientSecret: pick("client_secret", m.ClientSecret, "URU_CLIENT_SECRET"),
+		endpoint:      pick("endpoint", m.Endpoint, "URU_URL", true),
+		clientID:      pick("client_id", m.ClientID, "URU_CLIENT_ID", true),
+		clientSecret:  pick("client_secret", m.ClientSecret, "URU_CLIENT_SECRET", true),
+		caCertificate: pick("ca_certificate", m.CACertificate, "URU_CA_CERTIFICATE", false),
 	}
 	return s, diags
 }

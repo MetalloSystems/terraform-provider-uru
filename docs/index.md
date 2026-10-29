@@ -43,6 +43,7 @@ variable "uru_client_secret" {
 
 ### Optional
 
+- `ca_certificate` (String) PEM certificate of the CA the control plane's HTTPS certificate is issued by, trusted instead of the system's roots. A control-plane appliance uses a CA of its own unless it was given a certificate for a DNS name. Defaults to URU_CA_CERTIFICATE.
 - `client_id` (String) The service account's client ID. Defaults to URU_CLIENT_ID.
 - `client_secret` (String, Sensitive) The service account's client secret. Defaults to URU_CLIENT_SECRET.
 - `endpoint` (String) The control plane's address, such as https://uru.example.com. Defaults to URU_URL.
