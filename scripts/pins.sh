@@ -54,15 +54,22 @@ run_go() {
 }
 
 # Runs a command with Node in the pinned image, in a copy of registry/ with its
-# locked dependencies installed. A copy, so the install never replaces the
-# node_modules a host `npm ci` made for its own platform. registry/ itself is
-# at /registry.
+# locked runtime dependencies installed. A copy, so the install never replaces
+# the node_modules a host `npm ci` made for its own platform. registry/ itself
+# is at /registry. node_dev=1 installs the dev dependencies too, wrangler and
+# what builds the docs stylesheet, among them @metallosystems/design, which
+# GitHub Packages serves only to a token that can read it: NODE_AUTH_TOKEN.
 run_node() {
+	omit=--omit=dev
+	if [ "${node_dev:-}" = 1 ]; then
+		: "${NODE_AUTH_TOKEN:?must be a GitHub token that can read the @metallosystems/design package}"
+		omit=
+	fi
 	# shellcheck disable=SC2086 # node_env is meant to split
-	run -v "$root/registry:/registry" ${node_env:-} "$node_image" sh -c '
+	run -v "$root/registry:/registry" -e NODE_AUTH_TOKEN ${node_env:-} "$node_image" sh -c '
 		mkdir /tmp/registry &&
-		(cd /registry && tar --exclude=./node_modules --exclude=./.wrangler -cf - .) | tar -xf - -C /tmp/registry &&
-		cd /tmp/registry && npm ci --no-audit --no-fund --silent && "$@"' sh "$@"
+		(cd /registry && tar --exclude=./node_modules --exclude=./.wrangler --exclude=./dist -cf - .) | tar -xf - -C /tmp/registry &&
+		cd /tmp/registry && npm ci --no-audit --no-fund --silent '"$omit"' && "$@"' sh "$@"
 }
 
 # Runs the AWS CLI in the pinned image against the S3 API that AWS_ENDPOINT_URL

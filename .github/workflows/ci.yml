@@ -38,8 +38,16 @@ jobs:
 
   # GitHub's Ubuntu runners, which the SDK repos use too, have gpg.
   # scripts/test-registry.sh skips loudly where it is missing.
+  # The Worker's docs stylesheet builds from @metallosystems/design, which
+  # GitHub Packages serves to this workflow's token once the package grants
+  # this repository read access.
   registry:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    env:
+      NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install a signed release through the registry Worker with terraform and tofu

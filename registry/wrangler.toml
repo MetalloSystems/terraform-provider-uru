@@ -7,3 +7,10 @@ routes = [{ pattern = "registry.metallo.systems", custom_domain = true }]
 [[r2_buckets]]
 binding = "REGISTRY"
 bucket_name = "uru-registry"
+
+# The docs pages' stylesheet, font and icon, built from @metallosystems/design.
+[build]
+command = "npm run build"
+
+[assets]
+directory = "dist"

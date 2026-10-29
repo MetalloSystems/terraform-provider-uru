@@ -68,6 +68,8 @@ const objects = {
   [`${p}/0.6.0/terraform-provider-uru_0.6.0_linux_amd64.zip`]: "zip bytes",
   [`${p}/0.6.0/docs/index.md`]: "---\npage_title: uru\n---\n\n# uru Provider\n\nSigns in.",
   [`${p}/0.6.0/docs/data-sources/version.md`]: "# uru_version\n\nThe version.",
+  [`${p}/0.6.0/docs/resources/vm.md`]: "# uru_vm\n\nA VM.",
+  [`${p}/0.6.0/docs/resources/network.md`]: "# uru_network\n\nA network.",
   [`${p}/0.7.0-rc.1/release.json`]: release("0.7.0-rc.1"),
   [`${p}/0.7.0-rc.1/docs/index.md`]: "# uru Provider rc",
   // A version whose files are uploaded but whose release.json is not yet.
@@ -151,8 +153,65 @@ test("latest docs are the newest final release's, rendered with links to every p
   assert.match(html, /<h1[^>]*>uru Provider<\/h1>/);
   assert.match(html, /<p>Signs in.<\/p>/);
   assert.doesNotMatch(html, /page_title/);
-  assert.match(html, /<a href="\/uru\/0.6.0\/docs\/data-sources\/version">data-sources\/version<\/a>/);
-  assert.match(html, /<title>uru 0.6.0<\/title>/);
+  assert.match(html, /<a href="\/uru\/0.6.0\/docs\/data-sources\/version"[^>]*>uru_version<\/a>/);
+  assert.match(html, /<title>Provider \| uru 0.6.0<\/title>/);
+});
+
+// The hrefs of the page list, in the order the page draws them.
+function navLinks(html) {
+  const nav = html.match(/<nav[^>]*>([\s\S]*?)<\/nav>/)[1];
+  return [...nav.matchAll(/<a href="([^"]*)"/g)].map((m) => m[1]);
+}
+
+test("docs are styled by the stylesheet the Worker serves", async () => {
+  const html = await (await get("/uru/0.6.0/docs")).text();
+  assert.match(html, /<link rel="stylesheet" href="\/assets\/docs.css">/);
+  assert.match(html, /<link rel="icon" href="\/assets\/favicon.svg"/);
+});
+
+test("the page list starts with the provider, then resources, then data sources, each group in name order", async () => {
+  const html = await (await get("/uru/0.6.0/docs/resources/vm")).text();
+  assert.deepEqual(navLinks(html), [
+    "/uru/0.6.0/docs",
+    "/uru/0.6.0/docs/resources/network",
+    "/uru/0.6.0/docs/resources/vm",
+    "/uru/0.6.0/docs/data-sources/version",
+  ]);
+  assert.match(html, />Resources</);
+  assert.match(html, />Data Sources</);
+});
+
+test("the page list marks the page shown, and only that one", async () => {
+  const html = await (await get("/uru/0.6.0/docs/resources/vm")).text();
+  assert.deepEqual([...html.matchAll(/<a href="([^"]*)"[^>]*aria-current="page"/g)].map((m) => m[1]), [
+    "/uru/0.6.0/docs/resources/vm",
+  ]);
+});
+
+test("a page shows its version and says when it is the latest", async () => {
+  const html = await (await get("/uru/0.6.0/docs")).text();
+  assert.match(html, />0.6.0</);
+  assert.match(html, />latest</);
+});
+
+test("another version's page links to the latest docs", async () => {
+  const html = await (await get("/uru/0.7.0-rc.1/docs")).text();
+  assert.match(html, />0.7.0-rc.1</);
+  assert.doesNotMatch(html, />latest</);
+  assert.match(html, /<a href="\/uru\/latest\/docs"[^>]*>[^<]*latest version/i);
+});
+
+test("page names from the bucket are escaped", async () => {
+  const evil = '<img src=x onerror="alert(1)">';
+  const objs = {
+    [`${p}/0.6.0/release.json`]: release("0.6.0"),
+    [`${p}/0.6.0/docs/index.md`]: "# uru Provider",
+    [`${p}/0.6.0/docs/resources/${evil}.md`]: "# evil",
+  };
+  const html = await (await get("/uru/0.6.0/docs", objs)).text();
+  assert.doesNotMatch(html, /<img/);
+  assert.match(html, /uru_&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
+  assert.ok(navLinks(html).includes(`/uru/0.6.0/docs/resources/${encodeURIComponent(evil)}`));
 });
 
 test("docs of one page of one version", async () => {
@@ -188,4 +247,25 @@ test("a malformed escape in the path is 404, not an error", async () => {
   const res = await get("/v1/providers/%E0/uru/versions");
   assert.equal(res.status, 404);
   assert.deepEqual(await res.json(), { errors: ["Not Found"] });
+});
+
+test("the theme follows the design system's runtime: dark unless uru-theme says light", async () => {
+  const html = await (await get("/uru/0.6.0/docs")).text();
+  const head = html.match(/<head>([\s\S]*?)<\/head>/)[1];
+  assert.match(head, /localStorage\.getItem\('uru-theme'\) !== 'light'/);
+  assert.match(head, /classList\.add\('dark'\)/);
+  assert.doesNotMatch(html, /matchMedia/);
+});
+
+test("the phone menu toggle shows its focus, is no tab stop at desktop width, and opens the page list", async () => {
+  const html = await (await get("/uru/0.6.0/docs")).text();
+  const toggle = html.match(/<input type="checkbox" id="docs-nav" class="([^"]*)">\s*<label for="docs-nav" class="([^"]*)"/);
+  assert.ok(toggle, "the checkbox sits directly before its label");
+  assert.ok(toggle[1].split(" ").includes("md:hidden"));
+  assert.ok(toggle[2].split(" ").includes("peer-focus-visible:ring-2"));
+  assert.ok(toggle[2].split(" ").includes("peer-focus-visible:ring-ring"));
+  assert.match(html, /<body class="[^"]*\bgroup\b/);
+  const nav = html.match(/<nav aria-label="Pages" class="([^"]*)"/)[1].split(" ");
+  assert.ok(nav.includes("group-has-[#docs-nav:checked]:block"));
+  assert.ok(!nav.some((c) => c.startsWith("peer-checked")));
 });

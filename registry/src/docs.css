@@ -1,0 +1,67 @@
+@import "tailwindcss" source(none);
+@import "@metallosystems/design/theme.css";
+
+@source "./worker.js";
+/* theme.css adds its own components' sources, which no docs page draws. */
+@source not "../node_modules/@metallosystems/design";
+
+html {
+	color-scheme: light;
+}
+html.dark {
+	color-scheme: dark;
+}
+
+/* marked writes bare elements, so the rendered markdown is styled by element. */
+.docs-content {
+	@apply text-[0.9375rem] leading-7;
+
+	& h1 {
+		@apply mb-4 text-3xl leading-tight font-semibold tracking-tight;
+	}
+	& h2 {
+		@apply mt-10 mb-3 border-b pb-2 text-xl leading-snug font-semibold tracking-tight;
+	}
+	& h3 {
+		@apply mt-8 mb-2 text-base leading-snug font-semibold;
+	}
+	& h4 {
+		@apply mt-6 mb-2 text-sm leading-snug font-semibold;
+	}
+	& :is(p, ul, ol, pre, table, blockquote) {
+		@apply my-4;
+	}
+	& ul {
+		@apply list-disc pl-6;
+	}
+	& ol {
+		@apply list-decimal pl-6;
+	}
+	& li {
+		@apply my-1.5 marker:text-muted-foreground;
+	}
+	& a {
+		@apply text-primary underline underline-offset-2;
+	}
+	& :not(pre) > code {
+		@apply rounded-sm bg-muted px-1.5 py-0.5 font-mono text-[0.85em];
+	}
+	& pre {
+		@apply overflow-x-auto rounded-lg border bg-card p-4 font-mono text-[0.8125rem] leading-[1.6];
+	}
+	& table {
+		@apply block w-full overflow-x-auto border-collapse text-sm;
+	}
+	& :is(th, td) {
+		@apply border px-3 py-2 text-left align-top;
+	}
+	& th {
+		@apply bg-muted font-semibold;
+	}
+	& blockquote {
+		@apply border-l-4 border-primary/40 pl-4 text-muted-foreground;
+	}
+	& hr {
+		@apply my-8;
+	}
+}
