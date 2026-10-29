@@ -1,8 +1,10 @@
 package provider
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
@@ -175,5 +177,69 @@ func TestReplacesOnlyAWriteOnlyCreateFieldTheStateHeld(t *testing.T) {
 		if (tc.want == "" && len(got) != 0) || (tc.want != "" && (len(got) != 1 || got[0].String() != tc.want)) {
 			t.Errorf("%s: replaces = %v, want %q", name, got, tc.want)
 		}
+	}
+}
+
+// thingKindDeprecating is uru_thing built from a spec that marks one operation
+// deprecated, adding it when the spec has none.
+func thingKindDeprecating(t *testing.T, method, path string) *kind {
+	t.Helper()
+	var doc map[string]map[string]map[string]map[string]any
+	if err := json.Unmarshal([]byte(thingSpec), &doc); err != nil {
+		t.Fatal(err)
+	}
+	op := doc["paths"][path][method]
+	if op == nil {
+		op = map[string]any{}
+		doc["paths"][path][method] = op
+	}
+	op["deprecated"] = true
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ks, err := buildKinds(b, []definition{thingDefinition})
+	if err != nil {
+		t.Fatalf("buildKinds: %v", err)
+	}
+	return ks[0]
+}
+
+func TestADeprecatedOperationDeprecatesWhatNeedsIt(t *testing.T) {
+	const res, ds = "the uru_thing resource", "the uru_thing data source"
+	for name, tc := range map[string]struct {
+		method, path      string
+		resource, dataSrc string
+	}{
+		"create":    {"post", "/things", "POST /things", ""},
+		"read":      {"get", "/things/{id}", "GET /things/{id}", "GET /things/{id}"},
+		"delete":    {"delete", "/things/{id}", "DELETE /things/{id}", ""},
+		"list":      {"get", "/things", "", "GET /things"},
+		"an update": {"patch", "/things/{id}/name", "", ""},
+	} {
+		k := thingKindDeprecating(t, tc.method, tc.path)
+		want := func(op, what string) string {
+			if op == "" {
+				return ""
+			}
+			return "The Uru API deprecates " + op + ", which " + what + " needs, so a later release removes it."
+		}
+		r, d := resourceSchema(k), dataSourceSchema(k)
+		if r.DeprecationMessage != want(tc.resource, res) {
+			t.Errorf("%s: resource deprecation %q, want %q", name, r.DeprecationMessage, want(tc.resource, res))
+		}
+		if d.DeprecationMessage != want(tc.dataSrc, ds) {
+			t.Errorf("%s: data source deprecation %q, want %q", name, d.DeprecationMessage, want(tc.dataSrc, ds))
+		}
+		// The docs show a description, never a resource's deprecation.
+		if w := strings.TrimSpace("A thing. " + want(tc.resource, res)); r.Description != w {
+			t.Errorf("%s: resource description %q, want %q", name, r.Description, w)
+		}
+		if w := strings.TrimSpace("A thing. Read by its id or its name. " + want(tc.dataSrc, ds)); d.Description != w {
+			t.Errorf("%s: data source description %q, want %q", name, d.Description, w)
+		}
+	}
+	if k := thingKind(t); resourceSchema(k).DeprecationMessage != "" || dataSourceSchema(k).DeprecationMessage != "" {
+		t.Error("nothing deprecated deprecates uru_thing")
 	}
 }

@@ -2,6 +2,7 @@ package model
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/metallosystems/terraform-provider-uru/internal/apispec"
@@ -190,5 +191,38 @@ func TestBuildKeepsAnObjectOfOneField(t *testing.T) {
 	r := Resource{Read: object(map[string]*apispec.Schema{"ha": object(map[string]*apispec.Schema{"on": {Type: "boolean"}})})}
 	if ha := attr(t, Build(r), "ha"); len(ha.Attrs) != 1 || ha.Attrs[0].Name != "on" {
 		t.Fatalf("ha = %+v", ha)
+	}
+}
+
+func deprecated(s *apispec.Schema) *apispec.Schema { s.Deprecated = true; return s }
+
+func TestBuildMarksAFieldDeprecatedWhereverTheSpecDoes(t *testing.T) {
+	r := Resource{
+		Create: Source{Schema: object(map[string]*apispec.Schema{
+			"a": deprecated(str("")), "b": str(""), "c": str(""), "kept": str(""),
+			"config": object(map[string]*apispec.Schema{"w": deprecated(str("")), "kept": str("")}),
+		})},
+		Updates: []Source{
+			{Schema: object(map[string]*apispec.Schema{"kept": str("")})},
+			{Schema: object(map[string]*apispec.Schema{"b": deprecated(str(""))})},
+		},
+		Read: object(map[string]*apispec.Schema{
+			"c": deprecated(str("")), "kept": str(""),
+			"config": object(map[string]*apispec.Schema{"r": deprecated(str("")), "kept": str("")}),
+		}),
+	}
+	root := Build(r)
+	config := attr(t, root, "config")
+	for name, want := range map[string]bool{
+		"a": true, "b": true, "c": true, "kept": false, "config": false,
+		"config.w": true, "config.r": true, "config.kept": false,
+	} {
+		a := root.Child(name)
+		if field, ok := strings.CutPrefix(name, "config."); ok {
+			a = attr(t, config, field)
+		}
+		if a.Deprecated != want {
+			t.Errorf("%s deprecated = %v, want %v", name, a.Deprecated, want)
+		}
 	}
 }

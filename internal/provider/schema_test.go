@@ -273,3 +273,38 @@ func TestNestedFieldsKeepNothingAndADiskNeedsItsSerial(t *testing.T) {
 		t.Fatal("a disk is paired by its serial, so it needs one")
 	}
 }
+
+func TestEveryTypeCarriesADeprecation(t *testing.T) {
+	str := &model.Attr{Type: "string"}
+	obj := &model.Attr{Type: "object", Attrs: []*model.Attr{{Name: "x", Type: "string", Read: true, Write: true}}}
+	var children []*model.Attr
+	for name, a := range map[string]model.Attr{
+		"s": {Type: "string"}, "i": {Type: "integer"}, "f": {Type: "number"}, "b": {Type: "boolean"},
+		"l": {Type: "list", Elem: str}, "n": {Type: "list", Elem: obj}, "o": {Type: "object", Attrs: obj.Attrs},
+	} {
+		a.Name, a.Write, a.Read, a.Deprecated = name, true, true, true
+		kept := a
+		kept.Name, kept.Deprecated = name+"_kept", false
+		children = append(children, &a, &kept)
+	}
+	root := &model.Attr{Type: "object", Attrs: children}
+	want := func(name string) string {
+		if len(name) > 1 {
+			return ""
+		}
+		return deprecatedField
+	}
+	for name, a := range resourceAttributes(root, true) {
+		if got := a.GetDeprecationMessage(); got != want(name) {
+			t.Errorf("resource %s: deprecation %q, want %q", name, got, want(name))
+		}
+	}
+	for name, a := range dataSourceAttributes(root, false) {
+		if got := a.GetDeprecationMessage(); got != want(name) {
+			t.Errorf("data source %s: deprecation %q, want %q", name, got, want(name))
+		}
+	}
+	if deprecatedField != "The Uru API deprecates this field, so a later release removes it." {
+		t.Errorf("message %q", deprecatedField)
+	}
+}

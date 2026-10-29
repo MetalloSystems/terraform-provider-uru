@@ -16,7 +16,14 @@ import (
 // new resource. UPDATE_GOLDEN=1 rewrites them.
 func TestSchemasMatchTheirGoldenFiles(t *testing.T) {
 	for name, k := range builtKinds(t) {
-		got := strings.Join(describe(k.root, "", true), "\n") + "\n"
+		lines := describe(k.root, "", true)
+		if k.deprecatedLookup != "" {
+			lines = append([]string{"the data source is deprecated by " + k.deprecatedLookup}, lines...)
+		}
+		if k.deprecatedOp != "" {
+			lines = append([]string{"the resource is deprecated by " + k.deprecatedOp}, lines...)
+		}
+		got := strings.Join(lines, "\n") + "\n"
 		file := filepath.Join("testdata", "schemas", name+".txt")
 		if os.Getenv("UPDATE_GOLDEN") != "" {
 			if err := os.WriteFile(file, []byte(got), 0o644); err != nil {
@@ -48,7 +55,7 @@ func describe(a *model.Attr, prefix string, top bool) []string {
 		f := flagsOf(c, top)
 		line := []string{p, typeName(c)}
 		for flag, on := range map[string]bool{"required": f.required, "optional": f.optional, "computed": f.computed,
-			"replace": c.Replace, "sensitive": c.Sensitive} {
+			"replace": c.Replace, "sensitive": c.Sensitive, "deprecated": c.Deprecated} {
 			if on {
 				line = append(line, flag)
 			}

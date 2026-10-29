@@ -55,6 +55,9 @@ type Attr struct {
 	Read        bool
 	Replace     bool
 	Sensitive   bool
+	// Deprecated is set when the spec marks the field deprecated in any
+	// request that writes it or in the read.
+	Deprecated bool
 }
 
 // Field is a request field and the attribute it is filled from.
@@ -69,6 +72,7 @@ type sides struct {
 	required    bool
 	inCreate    bool
 	updated     bool
+	deprecated  bool
 	readName    string
 }
 
@@ -87,6 +91,7 @@ func (all fieldSides) addCreate(c Source) {
 	for field, s := range props(c.Schema) {
 		e := all.at(rename(c.Renames, field))
 		e.write, e.inCreate, e.required = s, true, slices.Contains(c.Schema.Required, field)
+		e.deprecated = e.deprecated || s.Deprecated
 	}
 }
 
@@ -94,6 +99,7 @@ func (all fieldSides) addUpdate(u Source) {
 	for field, s := range props(u.Schema) {
 		e := all.at(rename(u.Renames, field))
 		e.updated = true
+		e.deprecated = e.deprecated || s.Deprecated
 		if e.write == nil {
 			e.write = s
 		}
@@ -106,6 +112,7 @@ func (all fieldSides) addRead(r Resource) {
 	for field, s := range props(r.Read) {
 		e := all.at(rename(renames, field))
 		e.read, e.readName = s, field
+		e.deprecated = e.deprecated || s.Deprecated
 	}
 }
 
@@ -122,6 +129,7 @@ func Build(r Resource) *Attr {
 	for name, e := range all {
 		if a := m.merge(name, name, e.write, e.read); a != nil {
 			a.ReadName, a.Required, a.Replace = e.readName, e.required, e.inCreate && !e.updated
+			a.Deprecated = e.deprecated
 			root.Attrs = append(root.Attrs, a)
 		}
 	}
@@ -206,7 +214,7 @@ func (m *merger) merge(path, name string, w, r *apispec.Schema) *Attr {
 	}
 	a := &Attr{
 		Name: name, Type: either.Type, Description: description(w, r), ReadName: name,
-		Write: w != nil, Read: r != nil, Sensitive: m.sensitive[name],
+		Write: w != nil, Read: r != nil, Sensitive: m.sensitive[name], Deprecated: deprecatedIn(w, r),
 	}
 	switch either.Type {
 	case "string", "integer", "number", "boolean":
@@ -243,6 +251,15 @@ func (m *merger) object(path string, w, r *apispec.Schema) []*Attr {
 		}
 	}
 	return out
+}
+
+func deprecatedIn(schemas ...*apispec.Schema) bool {
+	for _, s := range schemas {
+		if s != nil && s.Deprecated {
+			return true
+		}
+	}
+	return false
 }
 
 func items(s *apispec.Schema) *apispec.Schema {
