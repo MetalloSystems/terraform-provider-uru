@@ -159,17 +159,26 @@ func TestProviderReportsRefusedCredentials(t *testing.T) {
 	})
 }
 
-func TestProviderReportsMissingSettings(t *testing.T) {
-	for _, k := range []string{"URU_URL", "URU_CLIENT_ID", "URU_CLIENT_SECRET"} {
-		t.Setenv(k, "")
-	}
+func TestProviderReportsMissingSettingsWithoutSigningIn(t *testing.T) {
+	tokens := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		tokens++
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("URU_URL", srv.URL)
+	t.Setenv("URU_CLIENT_ID", "")
+	t.Setenv("URU_CLIENT_SECRET", "")
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: factories,
 		Steps: []resource.TestStep{{
 			Config:      `data "uru_version" "this" {}`,
-			ExpectError: regexp.MustCompile(`endpoint is not set`),
+			ExpectError: regexp.MustCompile(`client_id is not set`),
 		}},
 	})
+	if tokens != 0 {
+		t.Fatalf("the provider asked for %d tokens with settings missing, want none", tokens)
+	}
 }
 
 func TestVersionDataSourceReportsAnAPIError(t *testing.T) {
