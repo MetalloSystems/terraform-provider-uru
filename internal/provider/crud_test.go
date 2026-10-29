@@ -648,3 +648,20 @@ func TestUpdateKeepsItsWarningsWhenTheReadBackFails(t *testing.T) {
 		t.Fatalf("warnings %q, err %v", warnings, err)
 	}
 }
+
+func TestAKindWithoutAReadinessCheckIsNotPolled(t *testing.T) {
+	def := thingDefinition
+	def.ready = nil
+	ks, err := buildKinds([]byte(thingSpec), []definition{def})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFakeThings()
+	c := f.serve(t)
+	if _, _, err := ks[0].create(t.Context(), c, createPlan(ks[0])); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := f.callLog(), []string{"POST /api/v1/things", "GET /api/v1/things/th-1", "PUT /api/v1/things/th-1/label", "GET /api/v1/things/th-1"}; !slices.Equal(got, want) {
+		t.Fatalf("calls = %v, want %v", got, want)
+	}
+}
