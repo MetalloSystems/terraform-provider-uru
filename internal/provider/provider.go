@@ -16,10 +16,12 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/metallosystems/terraform-provider-uru/internal/uru"
+	"github.com/metallosystems/terraform-provider-uru/spec"
 )
 
 type uruProvider struct {
 	version string
+	kinds   []*kind
 }
 
 type providerModel struct {
@@ -37,8 +39,18 @@ type settings struct {
 }
 
 // New returns the provider of a build: version is the release it was built as.
+// Its resources come from the spec it was built with, and a spec that does not
+// describe them panics, which the provider's tests catch before a release.
 func New(version string) func() provider.Provider {
-	return func() provider.Provider { return &uruProvider{version: version} }
+	return newProvider(version, spec.OpenAPI)
+}
+
+func newProvider(version string, doc []byte) func() provider.Provider {
+	kinds, err := buildKinds(doc, definitions)
+	if err != nil {
+		panic(err)
+	}
+	return func() provider.Provider { return &uruProvider{version: version, kinds: kinds} }
 }
 
 func (p *uruProvider) Metadata(_ context.Context, _ provider.MetadataRequest, resp *provider.MetadataResponse) {
@@ -88,14 +100,23 @@ func (p *uruProvider) Configure(ctx context.Context, req provider.ConfigureReque
 		return
 	}
 	resp.DataSourceData = client
+	resp.ResourceData = client
 }
 
 func (p *uruProvider) Resources(context.Context) []func() resource.Resource {
-	return nil
+	var out []func() resource.Resource
+	for _, k := range p.kinds {
+		out = append(out, func() resource.Resource { return &kindResource{k: k} })
+	}
+	return out
 }
 
 func (p *uruProvider) DataSources(context.Context) []func() datasource.DataSource {
-	return []func() datasource.DataSource{newVersionDataSource}
+	out := []func() datasource.DataSource{newVersionDataSource}
+	for _, k := range p.kinds {
+		out = append(out, func() datasource.DataSource { return &kindDataSource{k: k} })
+	}
+	return out
 }
 
 // resolve takes each setting from the provider block, else from its

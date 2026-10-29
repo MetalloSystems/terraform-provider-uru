@@ -1,0 +1,51 @@
+balancer_enabled boolean computed optional
+cluster_id string optional replace
+created_at string computed
+disks list(object) computed optional key=serial
+disks[].bus string computed optional
+disks[].datastore_id string computed optional
+disks[].format string optional
+disks[].id string computed optional
+disks[].rbd_auth_username string computed optional
+disks[].rbd_hosts list(string) computed optional
+disks[].rbd_secret_uuid string computed optional
+disks[].read_only boolean computed optional
+disks[].serial string required
+disks[].size_gb integer computed optional
+disks[].source string computed optional
+disks[].type string computed optional
+disks[].volume_id string optional
+efi boolean computed optional
+folder_id string computed optional
+ha_guest_monitoring string computed
+ha_protection object computed
+ha_protection.protected boolean computed
+ha_protection.reason string computed
+ha_restart_priority string computed optional
+has_host_devices boolean computed
+hotplug boolean computed optional
+id string computed
+interfaces list(object) computed optional key=network_id
+interfaces[].ip_address string computed optional
+interfaces[].is_virtio boolean computed optional
+interfaces[].mac_address string computed optional
+interfaces[].model string computed optional
+interfaces[].network_id string computed optional
+interfaces[].network_name string computed
+interfaces[].port_id string computed optional
+interfaces[].security_group_ids list(string) computed optional
+interfaces[].tap_dev string computed optional
+max_memory_mb integer computed
+max_vcpus integer computed
+memory_mb integer required
+name string required
+nested_virtualization boolean computed optional
+network_pending_restart boolean computed
+node_hostname string computed
+node_id string computed
+secure_boot boolean computed optional
+status string computed
+system boolean computed
+tpm boolean computed optional
+vcpus integer required
+video_model string computed optional

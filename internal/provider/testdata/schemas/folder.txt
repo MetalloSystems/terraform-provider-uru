@@ -1,0 +1,7 @@
+cluster_id string replace required
+created_at string computed
+id string computed
+name string required
+parent_id string computed optional
+resource_type string replace required
+updated_at string computed

@@ -1,0 +1,30 @@
+bridge_name string computed
+built_in boolean computed
+cidr string computed optional replace
+cluster_id string computed optional replace
+dhcp_guard boolean computed optional
+dns_servers list(string) computed optional
+enable_dhcp boolean computed optional
+external boolean computed optional
+gateway string computed optional
+id string computed
+ip_range_end string computed optional
+ip_range_start string computed optional
+kind string computed optional replace
+mtu integer computed optional
+name string required
+outbound object computed
+outbound.external_ip string computed
+outbound.external_network object computed
+outbound.external_network.id string computed
+outbound.external_network.name string computed
+outbound.path string computed
+outbound.router object computed
+outbound.router.id string computed
+outbound.router.name string computed
+outbound.snat boolean computed
+router_id string computed optional replace
+uplink_id string computed optional replace
+uplink_name string computed
+vlan_id integer computed optional
+vm_count integer computed

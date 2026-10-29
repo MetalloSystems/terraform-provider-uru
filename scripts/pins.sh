@@ -10,9 +10,9 @@ python_image=python:3.15.1-slim@sha256:533b0b2f9b5d46fd097091cf826f27902f1d6c3bc
 oasdiff_image=tufin/oasdiff:v1.33.0@sha256:6263a96dd2ef0726c54e21fea9b8e1607eac4841add0079324b424c1f52b819c
 # Runs the registry Worker's tests and wrangler.
 node_image=node:24.11.1-trixie-slim@sha256:4623e8ac1eb5f35b0a91b85424283c1b97a416a77375dfa6a2e9bfb0b2c351c9
-# The Terraform the tests and tfplugindocs download and verify.
+# The Terraform the tests, tfplugindocs and scripts/test-registry.sh run: the
+# binary of terraform_image, so nothing downloads Terraform at run time.
 terraform_version=1.17.0
-# The clients scripts/test-registry.sh installs the provider with.
 terraform_image=hashicorp/terraform:1.17.0@sha256:4d1b496a256f2989bccdb04b9104a4ede97234b10fba90259e173e905ec4fb58
 tofu_image=ghcr.io/opentofu/opentofu:1.13.2@sha256:25bdfbe87000b8a88d44c7ef0cca53381da95f6203f7aed1e8cf5b81ecbe18eb
 # Uploads a release to the registry's bucket through R2's S3 API.
@@ -41,15 +41,26 @@ run() {
 	docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp "$@"
 }
 
+# Copies terraform_image's binary to .cache/ once, for run_go to mount.
+terraform_bin() {
+	tf_bin="$root/.cache/terraform-$terraform_version"
+	[ -x "$tf_bin" ] && return 0
+	mkdir -p "$root/.cache"
+	tf_container=$(docker create "$terraform_image")
+	docker cp "$tf_container:/bin/terraform" "$tf_bin.tmp" && docker rm -f "$tf_container" >/dev/null
+	mv "$tf_bin.tmp" "$tf_bin"
+}
+
 # Runs a command with Go in the pinned image, on the tree at $src (default the
 # repository) mounted at /repo. go_env adds docker arguments, such as -e GOOS=linux.
 # The module and build caches stay in .cache/, which go ./... skips for its dot.
 run_go() {
 	mkdir -p "$root/.cache/go"
+	terraform_bin
 	# shellcheck disable=SC2086 # go_env is meant to split
 	run -v "${src:-$root}:/repo" -v "$root/.cache/go:/cache" -w /repo \
-		-e GOCACHE=/cache/build -e GOMODCACHE=/cache/mod -e "GOFLAGS=-buildvcs=false -modcacherw" \
-		-e TF_ACC_TERRAFORM_VERSION="$terraform_version" ${go_env:-} \
+		-v "$tf_bin:/usr/local/bin/terraform:ro" -e TF_ACC_TERRAFORM_PATH=/usr/local/bin/terraform \
+		-e GOCACHE=/cache/build -e GOMODCACHE=/cache/mod -e "GOFLAGS=-buildvcs=false -modcacherw" ${go_env:-} \
 		"$golang_image" "$@"
 }
 
