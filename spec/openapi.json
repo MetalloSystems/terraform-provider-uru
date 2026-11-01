@@ -179,7 +179,7 @@
                         "type": "string"
                     },
                     "datastore_id": {
-                        "description": "The UUID of the datastore that holds the backup's data.",
+                        "description": "The UUID of the datastore that holds the backup's data. Absent for a backup on a storage endpoint.",
                         "type": "string"
                     },
                     "description": {
@@ -198,6 +198,10 @@
                         "description": "The backup's name.",
                         "type": "string"
                     },
+                    "prefix": {
+                        "description": "The key prefix the backup's objects are under in the endpoint's bucket. Absent when empty.",
+                        "type": "string"
+                    },
                     "quiesced": {
                         "description": "Means the guest's file systems were frozen as the backup's point in time was fixed. A backup of a stopped VM is never frozen.",
                         "type": "boolean"
@@ -210,6 +214,10 @@
                             "deleting",
                             "error"
                         ],
+                        "type": "string"
+                    },
+                    "storage_endpoint_id": {
+                        "description": "The UUID of the storage endpoint whose bucket holds the backup's data. Absent for a backup on a datastore.",
                         "type": "string"
                     },
                     "vm_id": {
@@ -566,6 +574,23 @@
                     },
                     "updated_at": {
                         "description": "When these settings were last changed.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "ClusterUplink": {
+                "properties": {
+                    "cluster_id": {
+                        "description": "The cluster.",
+                        "type": "string"
+                    },
+                    "uplink_id": {
+                        "description": "The uplink the network rides there: one of that cluster's uplinks, or the built-in Management uplink.",
+                        "type": "string"
+                    },
+                    "uplink_name": {
+                        "description": "The uplink's name, for display. Omitted in a request.",
                         "type": "string"
                     }
                 },
@@ -2450,8 +2475,24 @@
                         "type": "string"
                     },
                     "cluster_id": {
-                        "description": "The cluster this network belongs to.",
+                        "description": "Deprecated, read cluster_ids instead. One cluster of cluster_ids: the network's primary cluster when the caller can read it, else the first of cluster_ids.",
                         "type": "string"
+                    },
+                    "cluster_ids": {
+                        "description": "The clusters the network is available in that the caller can read. Its VMs run in any of them. Empty for the built-in Management network, which is in every cluster.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "cluster_uplinks": {
+                        "description": "For a \"vlan\" network, the uplink it rides in each cluster of cluster_ids.",
+                        "items": {
+                            "$ref": "#/components/schemas/ClusterUplink"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     },
                     "dhcp_enabled": {
                         "description": "True when the network hands out addresses to its vms through DHCP.",
@@ -2502,6 +2543,10 @@
                         "description": "The network's display name.",
                         "type": "string"
                     },
+                    "other_cluster_count": {
+                        "description": "How many more clusters the network is available in, which the caller cannot read and are not named.",
+                        "type": "integer"
+                    },
                     "outbound": {
                         "$ref": "#/components/schemas/NetworkOutbound"
                     },
@@ -2510,7 +2555,7 @@
                         "type": "string"
                     },
                     "uplink_id": {
-                        "description": "Set only for a \"vlan\" network.",
+                        "description": "Set only for a \"vlan\" network: the uplink it rides in its cluster_id. cluster_uplinks has the uplink of every cluster.",
                         "type": "string"
                     },
                     "uplink_name": {
@@ -4210,6 +4255,10 @@
                         "description": "The access key id, empty in web_identity mode.",
                         "type": "string"
                     },
+                    "backups": {
+                        "description": "How many backups are on the endpoint. While any are, the endpoint cannot be deleted, and changing its URL or bucket leaves them where restore and delete no longer look.",
+                        "type": "integer"
+                    },
                     "bucket": {
                         "description": "The bucket on the store.",
                         "type": "string"
@@ -4349,6 +4398,19 @@
                     "years": {
                         "description": "The retention in years, 0 when it is set in days.",
                         "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "StorageEndpointName": {
+                "properties": {
+                    "id": {
+                        "description": "The endpoint's id (UUID).",
+                        "type": "string"
+                    },
+                    "name": {
+                        "description": "The endpoint's display name.",
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -7317,6 +7379,18 @@
                 },
                 "type": "object"
             },
+            "StorageEndpointNameListEnvelope": {
+                "properties": {
+                    "data": {
+                        "items": {
+                            "$ref": "#/components/schemas/StorageEndpointName"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
             "StorageEndpointTestResultEnvelope": {
                 "properties": {
                     "data": {
@@ -7694,6 +7768,10 @@
             },
             "allocateReservedIPRequest": {
                 "properties": {
+                    "cluster_id": {
+                        "description": "The cluster the reserved IP is for, one of the network's clusters (422 otherwise). Omitted means the network's only cluster, and is refused (422) when the network is in several.",
+                        "type": "string"
+                    },
                     "ip_address": {
                         "description": "The IPv4 address to claim. Omitted means the next free address. A taken address is refused with 409.",
                         "type": "string"
@@ -7860,10 +7938,27 @@
                 ],
                 "type": "object"
             },
+            "clusterUplinkRequest": {
+                "properties": {
+                    "cluster_id": {
+                        "description": "The cluster, one of the network's cluster_ids.",
+                        "type": "string"
+                    },
+                    "uplink_id": {
+                        "description": "The uplink the network rides there.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "cluster_id",
+                    "uplink_id"
+                ],
+                "type": "object"
+            },
             "createBackupRequest": {
                 "properties": {
                     "datastore_id": {
-                        "description": "The UUID of the datastore the backup is stored in.",
+                        "description": "The UUID of the datastore the backup is stored in. Exactly one of datastore_id and storage_endpoint_id is required.",
                         "type": "string"
                     },
                     "description": {
@@ -7871,7 +7966,7 @@
                         "type": "string"
                     },
                     "mode": {
-                        "description": "How the backup is built. auto (the default when empty) is incremental when a usable chain exists, else full. full reads the whole disk again and ends the existing chain. synthetic_full merges the existing chain without reading the guest. A VM with a disk on an lvmthin datastore only backs up in full, so auto becomes full and synthetic_full is refused.",
+                        "description": "How the backup is built. auto (the default when empty) is incremental when a usable chain exists, else full. full reads the whole disk again and ends the existing chain. synthetic_full merges the existing chain without reading the guest. A VM with a disk on an lvmthin datastore, and a backup to a storage endpoint, are only taken in full, so auto becomes full and synthetic_full is refused.",
                         "enum": [
                             "auto",
                             "full",
@@ -7882,10 +7977,17 @@
                     "name": {
                         "description": "The backup's display name.",
                         "type": "string"
+                    },
+                    "prefix": {
+                        "description": "The key prefix the backup's objects go under in the endpoint's bucket, as \u003cprefix\u003e/\u003cbackup id\u003e/. Only with storage_endpoint_id. At most 512 bytes of printable ASCII, no leading slash, and no empty, \".\" or \"..\" segment. A trailing slash is dropped.",
+                        "type": "string"
+                    },
+                    "storage_endpoint_id": {
+                        "description": "The UUID of the storage endpoint whose bucket the backup is stored in. Needs the fleet privilege storage_endpoint.use on top of backup.manage on the VM.",
+                        "type": "string"
                     }
                 },
                 "required": [
-                    "datastore_id",
                     "name"
                 ],
                 "type": "object"
@@ -7915,8 +8017,16 @@
             "createDatastoreRequest": {
                 "properties": {
                     "cluster_id": {
-                        "description": "The cluster this datastore is attached to, not part of its identity. Empty means the deployment's only cluster, and is refused (422) once the deployment has two or more.",
+                        "description": "Deprecated, name the clusters in cluster_ids instead. With cluster_ids, the datastore's primary cluster, one of them (422 otherwise). Alone, the datastore's one cluster. Neither means the deployment's only cluster, and is refused (422) once the deployment has two or more.",
                         "type": "string"
+                    },
+                    "cluster_ids": {
+                        "description": "The clusters the datastore is available in, one or more: vms in any of them can have disks on it. A dir, nfs or rbd datastore can be in several, an lvmthin or san one is in one only (422). The caller must manage datastores in every one.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     },
                     "config": {
                         "$ref": "#/components/schemas/datastoreConfigRequest"
@@ -8073,8 +8183,24 @@
                         "type": "string"
                     },
                     "cluster_id": {
-                        "description": "The cluster this network is attached to, not part of its identity. Empty means the deployment's only cluster, and is refused (422) once the deployment has two or more.",
+                        "description": "Deprecated, name the clusters in cluster_ids instead. With cluster_ids, the network's primary cluster, one of them (422 otherwise). Alone, the network's one cluster. Neither means the deployment's only cluster, and is refused (422) once the deployment has two or more.",
                         "type": "string"
+                    },
+                    "cluster_ids": {
+                        "description": "The clusters the network is available in, one or more: vms in any of them can be on it. The caller must manage networks in every one.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "cluster_uplinks": {
+                        "description": "For a VLAN network, the uplink it rides in each cluster of cluster_ids that uplink_id does not cover: each one of that cluster's uplinks, or the built-in Management uplink, which a network rides in every one of its clusters or in none. uplink_id is the uplink of the network's primary cluster, and of every cluster when it is Management.",
+                        "items": {
+                            "$ref": "#/components/schemas/clusterUplinkRequest"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     },
                     "dhcp_guard": {
                         "description": "Drops every DHCP server reply a VM on the network sends, so only the network's own DHCP answers its vms. Overlay networks only.",
@@ -8402,7 +8528,7 @@
                 "type": "object"
             },
             "datastoreConfigRequest": {
-                "description": "Holds the settings that depend on the datastore type, as when it was created. Only the config changes, never the type.",
+                "description": "Holds the settings that depend on the datastore type, as when it was created. Only the config changes, never the type. Omitted leaves the config as it is.",
                 "properties": {
                     "ceph_secret": {
                         "description": "The key of ceph_username, for rbd. It is stored encrypted and never returned.",
@@ -8544,8 +8670,16 @@
             "datastoreResponse": {
                 "properties": {
                     "cluster_id": {
-                        "description": "The UUID of the cluster the datastore belongs to.",
+                        "description": "Deprecated, read cluster_ids instead. One cluster of cluster_ids: the datastore's primary cluster when the caller can read it, else the first of cluster_ids.",
                         "type": "string"
+                    },
+                    "cluster_ids": {
+                        "description": "The clusters the datastore is available in that the caller can read. Its vms run in any of them.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     },
                     "config": {
                         "$ref": "#/components/schemas/datastoreConfigResponse"
@@ -8567,12 +8701,16 @@
                         "type": "string"
                     },
                     "nodes": {
-                        "description": "The datastore's state on each node that serves it: every node of its cluster, or its own node alone for an lvmthin one. Only a list or a get of datastores carries it.",
+                        "description": "The datastore's state on each node that serves it, of the clusters the caller can read: every node of each cluster it is in, or its own node alone for an lvmthin one. Only a list or a get of datastores carries it.",
                         "items": {
                             "$ref": "#/components/schemas/DatastoreNode"
                         },
                         "type": "array",
                         "uniqueItems": false
+                    },
+                    "other_cluster_count": {
+                        "description": "How many more clusters the datastore is available in, which the caller cannot read and are not named.",
+                        "type": "integer"
                     },
                     "task": {
                         "$ref": "#/components/schemas/DatastoreTask"
@@ -9143,6 +9281,15 @@
                 ],
                 "type": "object"
             },
+            "testBackupLocationRequest": {
+                "properties": {
+                    "prefix": {
+                        "description": "The key prefix a backup would use. Empty tests the bucket's root.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "trustSetupTokenBody": {
                 "properties": {
                     "lookup": {
@@ -9179,6 +9326,14 @@
             },
             "updateDatastoreConfigRequest": {
                 "properties": {
+                    "cluster_ids": {
+                        "description": "Replaces the clusters the datastore is available in, one or more. An lvmthin or san datastore stays in its one cluster, and one in a folder in one (422). A cluster taken out must have no vm with a disk or an ISO on the datastore (409, naming them). The caller must manage datastores in every cluster it is in now and every one it adds. Omitted leaves them as they are.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
                     "config": {
                         "$ref": "#/components/schemas/datastoreConfigRequest"
                     }
@@ -9213,6 +9368,22 @@
             },
             "updateNetworkRequest": {
                 "properties": {
+                    "cluster_ids": {
+                        "description": "Replaces the clusters the network is available in, one or more. A cluster taken out must have no vm with a NIC on the network, router attached to it or reserved IP on it (409, naming them). The caller must manage networks in every cluster it is in now and every one it adds.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "cluster_uplinks": {
+                        "description": "For a VLAN network, the uplink it rides in each cluster cluster_ids adds, as on create. A cluster it is in already keeps its uplink: changing it is a 422. A network on the Management uplink rides it in a cluster added without one.",
+                        "items": {
+                            "$ref": "#/components/schemas/clusterUplinkRequest"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
                     "dhcp_guard": {
                         "description": "Turns the DHCP guard on or off; overlay networks only.",
                         "type": "boolean"
@@ -9329,6 +9500,18 @@
                 "required": [
                     "email",
                     "username"
+                ],
+                "type": "object"
+            },
+            "wipeLeftoverLUNRequest": {
+                "properties": {
+                    "datastore_id": {
+                        "description": "The UUID of the deleted SAN datastore whose LUN is wiped, as the cluster's LUN list gives it in leftover_datastore_id.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "datastore_id"
                 ],
                 "type": "object"
             },
@@ -12018,6 +12201,136 @@
                 ]
             }
         },
+        "/clusters/{id}/san/luns/{wwid}/wipe": {
+            "post": {
+                "operationId": "WipeSANLUN",
+                "parameters": [
+                    {
+                        "description": "Cluster UUID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The LUN's WWID, as the cluster's LUN list gives it",
+                        "in": "path",
+                        "name": "wwid",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/wipeLeftoverLUNRequest",
+                                "summary": "body",
+                                "description": "The deleted datastore the LUN holds"
+                            }
+                        }
+                    },
+                    "description": "The deleted datastore the LUN holds",
+                    "required": true
+                },
+                "responses": {
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DatastoreTaskRefEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Accepted"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unprocessable Entity"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2": []
+                    }
+                ],
+                "summary": "Wipe a leftover SAN LUN",
+                "tags": [
+                    "datastores"
+                ]
+            }
+        },
         "/clusters/{id}/settings": {
             "get": {
                 "operationId": "GetClusterSettings",
@@ -13296,6 +13609,16 @@
                             }
                         },
                         "description": "Not Found"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
                     },
                     "422": {
                         "content": {
@@ -28718,6 +29041,62 @@
                 ]
             }
         },
+        "/storage-endpoints/names": {
+            "get": {
+                "operationId": "ListStorageEndpointNames",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/StorageEndpointNameListEnvelope"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2": []
+                    }
+                ],
+                "summary": "List storage endpoint names",
+                "tags": [
+                    "storage-endpoints"
+                ]
+            }
+        },
         "/storage-endpoints/{id}": {
             "delete": {
                 "operationId": "DeleteStorageEndpoint",
@@ -28776,6 +29155,16 @@
                             }
                         },
                         "description": "Not Found"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
                     },
                     "500": {
                         "content": {
@@ -29094,6 +29483,124 @@
                     }
                 ],
                 "summary": "Test a storage endpoint",
+                "tags": [
+                    "storage-endpoints"
+                ]
+            }
+        },
+        "/storage-endpoints/{id}/test-location": {
+            "post": {
+                "operationId": "TestBackupLocation",
+                "parameters": [
+                    {
+                        "description": "Storage endpoint UUID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "oneOf": [
+                                    {
+                                        "type": "object"
+                                    },
+                                    {
+                                        "$ref": "#/components/schemas/testBackupLocationRequest",
+                                        "summary": "body",
+                                        "description": "The location"
+                                    }
+                                ]
+                            }
+                        }
+                    },
+                    "description": "The location",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/StorageEndpointTestResultEnvelope"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unprocessable Entity"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2": []
+                    }
+                ],
+                "summary": "Test a backup location",
                 "tags": [
                     "storage-endpoints"
                 ]
