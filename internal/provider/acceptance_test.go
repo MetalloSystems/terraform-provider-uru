@@ -75,19 +75,30 @@ func TestAccVersionDataSource(t *testing.T) {
 	})
 }
 
+// folderCluster is a folder's cluster_id argument, where the spec the provider
+// is built from still has one: Uru's folders became the fleet's, so a newer
+// spec has none, and an older one needs it.
+func folderCluster(t *testing.T, cluster string) string {
+	t.Helper()
+	if builtKinds(t)["folder"].root.Child("cluster_id") == nil {
+		return ""
+	}
+	return fmt.Sprintf("cluster_id    = %q", cluster)
+}
+
 func TestAccFolder(t *testing.T) {
-	cluster := accCluster(t)
+	inCluster := folderCluster(t, accCluster(t))
 	cfg := func(name string) string {
 		return fmt.Sprintf(`
 resource "uru_folder" "f" {
   name          = %q
-  cluster_id    = %q
+  %s
   resource_type = "vm"
 }
 
 data "uru_folder" "f" {
   id = uru_folder.f.id
-}`, name, cluster)
+}`, name, inCluster)
 	}
 	accTest(t,
 		resource.TestStep{Config: cfg("tfacc-folder"), Check: resource.ComposeAggregateTestCheckFunc(
@@ -195,12 +206,12 @@ resource "uru_datastore" "d" {
 }
 
 // vmConfig is a VM with a disk on a datastore, a NIC on a network, in a folder,
-// all of them made alongside it.
-func vmConfig(cluster, name string, vcpus, memory int, serial string) string {
+// all of them made alongside it. inCluster is the folder's folderCluster.
+func vmConfig(inCluster, name string, vcpus, memory int, serial string) string {
 	return fmt.Sprintf(`
 resource "uru_folder" "vms" {
   name          = "tfacc-vms-%[2]s"
-  cluster_id    = %[1]q
+  %[1]s
   resource_type = "vm"
 }
 
@@ -228,20 +239,20 @@ resource "uru_vm" "v" {
     serial       = %[5]q
   }]
   interfaces = [{ network_id = uru_network.n.id }]
-}`, cluster, name, vcpus, memory, serial)
+}`, inCluster, name, vcpus, memory, serial)
 }
 
 func TestAccVM(t *testing.T) {
-	cluster := accCluster(t)
+	inCluster := folderCluster(t, accCluster(t))
 	accTest(t,
-		resource.TestStep{Config: vmConfig(cluster, "tfacc-vm", 1, 512, "disk0"), Check: resource.ComposeAggregateTestCheckFunc(
+		resource.TestStep{Config: vmConfig(inCluster, "tfacc-vm", 1, 512, "disk0"), Check: resource.ComposeAggregateTestCheckFunc(
 			resource.TestCheckResourceAttr("uru_vm.v", "vcpus", "1"),
 			resource.TestCheckResourceAttr("uru_vm.v", "status", "stopped"),
 			resource.TestCheckResourceAttrPair("uru_vm.v", "folder_id", "uru_folder.vms", "id"),
 			resource.TestCheckResourceAttr("uru_vm.v", "disks.#", "1"),
 			resource.TestCheckResourceAttrPair("uru_vm.v", "interfaces.0.network_id", "uru_network.n", "id"),
 		)},
-		resource.TestStep{Config: vmConfig(cluster, "tfacc-vm", 2, 1024, "disk0"), Check: resource.ComposeAggregateTestCheckFunc(
+		resource.TestStep{Config: vmConfig(inCluster, "tfacc-vm", 2, 1024, "disk0"), Check: resource.ComposeAggregateTestCheckFunc(
 			resource.TestCheckResourceAttr("uru_vm.v", "vcpus", "2"),
 			resource.TestCheckResourceAttr("uru_vm.v", "memory_mb", "1024"),
 		)},
@@ -250,13 +261,13 @@ func TestAccVM(t *testing.T) {
 }
 
 func TestAccVMFailedTaskFailsTheApply(t *testing.T) {
-	cluster := accCluster(t)
+	inCluster := folderCluster(t, accCluster(t))
 	serial := os.Getenv("URU_ACC_REFUSED_DISK_SERIAL")
 	if serial == "" {
 		t.Skip("URU_ACC_REFUSED_DISK_SERIAL names a disk serial the control plane's nodes refuse, which only a test control plane has")
 	}
 	accTest(t, resource.TestStep{
-		Config:      vmConfig(cluster, "tfacc-vm-refused", 1, 512, serial),
+		Config:      vmConfig(inCluster, "tfacc-vm-refused", 1, 512, serial),
 		ExpectError: regexp.MustCompile(`(?s)Cannot create uru_vm.*task \S+ failed`),
 	})
 }

@@ -31,7 +31,9 @@ data "uru_network" "example" {
 - `bridge_name` (String) Names the host bridge the segment rides, for display only (mgmt for the built-in Management network); empty otherwise.
 - `built_in` (Boolean) True for the seeded Management network: it cannot be deleted.
 - `cidr` (String) Required for an overlay network (the default) and optional for a VLAN network, whose ports carry a MAC only without one (an external one needs it). An IPv4 subnet of /30 or wider.
-- `cluster_id` (String) The cluster this network is attached to, not part of its identity. Empty means the deployment's only cluster, and is refused (422) once the deployment has two or more.
+- `cluster_id` (String) Deprecated, name the clusters in cluster_ids instead. With cluster_ids, the network's primary cluster, one of them (422 otherwise). Alone, the network's one cluster. Neither means the deployment's only cluster, and is refused (422) once the deployment has two or more.
+- `cluster_ids` (List of String) The clusters the network is available in, one or more: vms in any of them can be on it. The caller must manage networks in every one.
+- `cluster_uplinks` (Attributes List) For a VLAN network, the uplink it rides in each cluster of cluster_ids that uplink_id does not cover: each one of that cluster's uplinks, or the built-in Management uplink, which a network rides in every one of its clusters or in none. uplink_id is the uplink of the network's primary cluster, and of every cluster when it is Management. (see [below for nested schema](#nestedatt--cluster_uplinks))
 - `dhcp_guard` (Boolean) Drops every DHCP server reply a VM on the network sends, so only the network's own DHCP answers its vms. Overlay networks only.
 - `dns_servers` (List of String) IPv4 addresses handed out through DHCP.
 - `enable_dhcp` (Boolean) Turns on DHCP, so vms get their address, gateway and DNS servers from the network. Off by default.
@@ -41,12 +43,23 @@ data "uru_network" "example" {
 - `ip_range_start` (String) The first address vms may be given, inside cidr. Set it together with ip_range_end. Empty means the whole subnet.
 - `kind` (String) Selects "overlay" (default) or "vlan"; "management" is never client-requestable. It exists only as the seeded built-in network. Checked by networkKindError rather than a oneof tag, so the retired "uplink" gets a 422 that names its replacement.
 - `mtu` (Number) What vms on the network see; omitted or 0 means 1500.
+- `other_cluster_count` (Number) How many more clusters the network is available in, which the caller cannot read and are not named.
 - `outbound` (Attributes) How traffic from vms on this network leaves it: path says which way, and the rest is set only when path is "router": router is the router the network is attached to, external_network that router's external gateway network, external_ip its address there, and snat whether it rewrites the vms' addresses to external_ip. (see [below for nested schema](#nestedatt--outbound))
 - `router_id` (String) Attaches the new network to that router at its gateway; the network is deleted again if the attach fails.
 - `uplink_id` (String) The UUID of the uplink a VLAN network runs on. Required for a VLAN network and not used by an overlay one.
 - `uplink_name` (String) The name of the uplink in uplink_id, for display. Set only for a "vlan" network.
 - `vlan_id` (Number) The VLAN tag, 1 to 4094, of a VLAN network. Omitted means untagged.
 - `vm_count` (Number) The number of VM nics on this network.
+
+<a id="nestedatt--cluster_uplinks"></a>
+### Nested Schema for `cluster_uplinks`
+
+Read-Only:
+
+- `cluster_id` (String) The cluster, one of the network's cluster_ids.
+- `uplink_id` (String) The uplink the network rides there.
+- `uplink_name` (String) The uplink's name, for display. Omitted in a request.
+
 
 <a id="nestedatt--outbound"></a>
 ### Nested Schema for `outbound`

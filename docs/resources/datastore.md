@@ -30,8 +30,9 @@ resource "uru_datastore" "images" {
 
 ### Optional
 
-- `cluster_id` (String) The cluster this datastore is attached to, not part of its identity. Empty means the deployment's only cluster, and is refused (422) once the deployment has two or more.
-- `config` (Attributes) Holds the settings that depend on the datastore type, as when it was created. Only the config changes, never the type. (see [below for nested schema](#nestedatt--config))
+- `cluster_id` (String) Deprecated, name the clusters in cluster_ids instead. With cluster_ids, the datastore's primary cluster, one of them (422 otherwise). Alone, the datastore's one cluster. Neither means the deployment's only cluster, and is refused (422) once the deployment has two or more.
+- `cluster_ids` (List of String) The clusters the datastore is available in, one or more: vms in any of them can have disks on it. A dir, nfs or rbd datastore can be in several, an lvmthin or san one is in one only (422). The caller must manage datastores in every one.
+- `config` (Attributes) Holds the settings that depend on the datastore type, as when it was created. Only the config changes, never the type. Omitted leaves the config as it is. (see [below for nested schema](#nestedatt--config))
 - `folder_id` (String) The UUID of the folder to file the resource in. Null or omitted takes it out of its folder.
 - `import_id` (String) Takes back the datastore a deleted one of this id left, as a node's disk list reports it (leftover_datastore_id), keeping that id and every VM disk on it. Nothing is erased: an lvmthin datastore's disks and RAID level are read off node_id's disks, so config.devices, config.raid_level and wipe_devices are left out.
 - `node_id` (String) The node an lvmthin datastore is built on, from the disks in config.devices. Required for lvmthin, refused for every other type.
@@ -41,7 +42,8 @@ resource "uru_datastore" "images" {
 ### Read-Only
 
 - `id` (String) The datastore's UUID.
-- `nodes` (Attributes List) The datastore's state on each node that serves it: every node of its cluster, or its own node alone for an lvmthin one. Only a list or a get of datastores carries it. (see [below for nested schema](#nestedatt--nodes))
+- `nodes` (Attributes List) The datastore's state on each node that serves it, of the clusters the caller can read: every node of each cluster it is in, or its own node alone for an lvmthin one. Only a list or a get of datastores carries it. (see [below for nested schema](#nestedatt--nodes))
+- `other_cluster_count` (Number) How many more clusters the datastore is available in, which the caller cannot read and are not named.
 - `task` (Attributes) The work running on the datastore (building, growing, rebuilding or removing it), as far as it got. Omitted when none runs. Only a list or a get of datastores carries it. (see [below for nested schema](#nestedatt--task))
 
 <a id="nestedatt--config"></a>
