@@ -1,4 +1,5 @@
 cluster_id string computed optional replace
+cluster_ids list(string) computed optional
 config object computed optional
 config.ceph_secret string optional sensitive
 config.ceph_username string computed optional
@@ -23,6 +24,7 @@ nodes list(object) computed
 nodes[].hostname string computed
 nodes[].node_id string computed
 nodes[].state string computed
+other_cluster_count integer computed
 task object computed
 task.id string computed
 task.progress integer computed

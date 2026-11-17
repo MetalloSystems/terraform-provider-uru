@@ -2,6 +2,11 @@ bridge_name string computed
 built_in boolean computed
 cidr string computed optional replace
 cluster_id string computed optional replace
+cluster_ids list(string) computed optional
+cluster_uplinks list(object) computed optional
+cluster_uplinks[].cluster_id string required
+cluster_uplinks[].uplink_id string required
+cluster_uplinks[].uplink_name string computed
 dhcp_guard boolean computed optional
 dns_servers list(string) computed optional
 enable_dhcp boolean computed optional
@@ -13,6 +18,7 @@ ip_range_start string computed optional
 kind string computed optional replace
 mtu integer computed optional
 name string required
+other_cluster_count integer computed
 outbound object computed
 outbound.external_ip string computed
 outbound.external_network object computed
