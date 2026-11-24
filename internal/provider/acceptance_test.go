@@ -353,10 +353,16 @@ func TestAccVMKeepsTheDiskItStillHasAndMovesItsNIC(t *testing.T) {
 	)
 }
 
-// An import cannot read a VM's cluster_id back, and setting it in the
-// configuration afterwards must not replace the VM.
+// Setting a VM's cluster_id in the configuration after an import must not
+// replace the VM. Where the spec reads cluster_id back (Uru names a VM's
+// cluster in its record from MetalloSystems/uru#784), the import already holds
+// it and the plan changes nothing. Where it does not, the plan only fills it in.
 func TestAccImportedVMIsNotReplacedForItsClusterID(t *testing.T) {
 	cluster := accCluster(t)
+	action := plancheck.ResourceActionUpdate
+	if builtKinds(t)["vm"].root.Child("cluster_id").Read {
+		action = plancheck.ResourceActionNoop
+	}
 	vm := fmt.Sprintf(`resource "uru_vm" "v" {
   name       = "tfacc-import"
   vcpus      = 1
@@ -382,7 +388,7 @@ import {
 }
 ` + vm,
 			ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
-				plancheck.ExpectResourceAction("uru_vm.v", plancheck.ResourceActionUpdate),
+				plancheck.ExpectResourceAction("uru_vm.v", action),
 			}},
 			Check: resource.TestCheckResourceAttr("uru_vm.v", "cluster_id", cluster),
 		},
