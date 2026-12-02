@@ -29,3 +29,4 @@ data "uru_security_group" "example" {
 ### Read-Only
 
 - `description` (String) Free text about the group. Optional.
+- `folder_id` (String) The Network folder the group is filed in; omitted when it is in none.

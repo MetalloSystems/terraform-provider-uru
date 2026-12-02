@@ -32,6 +32,7 @@ resource "uru_security_group" "web" {
 
 ### Read-Only
 
+- `folder_id` (String) The Network folder the group is filed in; omitted when it is in none.
 - `id` (String) The security group's ID.
 
 ## Import

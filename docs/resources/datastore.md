@@ -31,7 +31,7 @@ resource "uru_datastore" "images" {
 ### Optional
 
 - `cluster_id` (String) Deprecated, name the clusters in cluster_ids instead. With cluster_ids, the datastore's primary cluster, one of them (422 otherwise). Alone, the datastore's one cluster. Neither means the deployment's only cluster, and is refused (422) once the deployment has two or more.
-- `cluster_ids` (List of String) The clusters the datastore is available in, one or more: vms in any of them can have disks on it. A dir, nfs or rbd datastore can be in several, an lvmthin or san one is in one only (422). The caller must manage datastores in every one.
+- `cluster_ids` (List of String) The clusters the datastore is available in, one or more: vms in any of them can have disks on it. A dir, nfs or rbd datastore can be in several, an lvmthin or san one is in one only (422). Putting a dir, nfs or rbd datastore in a cluster needs cluster.attach on it.
 - `config` (Attributes) Holds the settings that depend on the datastore type, as when it was created. Only the config changes, never the type. Omitted leaves the config as it is. (see [below for nested schema](#nestedatt--config))
 - `folder_id` (String) The UUID of the folder to file the resource in. Null or omitted takes it out of its folder.
 - `import_id` (String) Takes back the datastore a deleted one of this id left, as a node's disk list reports it (leftover_datastore_id), keeping that id and every VM disk on it. Nothing is erased: an lvmthin datastore's disks and RAID level are read off node_id's disks, so config.devices, config.raid_level and wipe_devices are left out.
@@ -42,8 +42,11 @@ resource "uru_datastore" "images" {
 ### Read-Only
 
 - `id` (String) The datastore's UUID.
-- `nodes` (Attributes List) The datastore's state on each node that serves it, of the clusters the caller can read: every node of each cluster it is in, or its own node alone for an lvmthin one. Only a list or a get of datastores carries it. (see [below for nested schema](#nestedatt--nodes))
-- `other_cluster_count` (Number) How many more clusters the datastore is available in, which the caller cannot read and are not named.
+- `inaccessible` (Boolean) True when no online node reaches the datastore: an online node of its set reports it lost or not mounted, and none has it mounted or has yet to report it. Offline nodes say nothing. Read from every node, whatever clusters the caller reads. Deleting it then removes it from Uru without touching its storage, once nothing else is on it. Only a list or a get of datastores carries it.
+- `nodes` (Attributes List) The datastore's state on each node that serves it and the caller reads: every node of each cluster it is in, or its own node alone for an lvmthin one. Only a list or a get of datastores carries it. (see [below for nested schema](#nestedatt--nodes))
+- `other_cluster_count` (Number, Deprecated) Deprecated, read other_clusters instead. 1 when the datastore is available in clusters the caller cannot read too, else 0, never a count of them.
+- `other_clusters` (Boolean) True when the datastore is available in clusters the caller cannot read too, never named or counted.
+- `other_nodes` (Boolean) True when nodes the caller may not read serve it too, left out of nodes.
 - `task` (Attributes) The work running on the datastore (building, growing, rebuilding or removing it), as far as it got. Omitted when none runs. Only a list or a get of datastores carries it. (see [below for nested schema](#nestedatt--task))
 
 <a id="nestedatt--config"></a>
@@ -88,7 +91,7 @@ Read-Only:
 - `id` (String) The UUID of the task (GET /tasks/{id}).
 - `progress` (Number) How far it got (0 to 100), omitted while its node has reported none.
 - `progress_message` (String) The step the task is on, in words. It may be set while Progress is not.
-- `type` (String) What the task does: datastore.create, datastore.delete, datastore.disks.add, datastore.disk.replace, datastore.grow, datastore.leftover.wipe, datastore.import, datastore.volume.delete or datastore.volume.flatten.
+- `type` (String) What the task does: datastore.create, datastore.delete, datastore.disks.add, datastore.disk.replace, datastore.grow, datastore.leftover.wipe, datastore.import, datastore.volume.create, datastore.volume.fill, datastore.volume.delete or datastore.volume.flatten.
 
 ## Import
 

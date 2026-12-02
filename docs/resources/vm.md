@@ -50,9 +50,10 @@ resource "uru_vm" "web" {
 
 - `balancer_enabled` (Boolean) Whether the workload balancer may migrate this VM.
 - `cluster_id` (String) Places the VM in that cluster. Empty is the cluster of its NICs' networks, else the deployment's only cluster: with two or more clusters, a VM on no network but Management (which is in every cluster), or on none at all, must name one (422).
+- `cpu_limit_mhz` (Number) The most CPU the whole VM may use, in MHz of its node's CPU clock, shared by all its vCPUs: 4 vCPUs limited to 3000 MHz use at most 3 GHz between them. It counts all the CPU the VM costs its node, disk and network work included, and holds on a node of another clock too. 0 or omitted is no limit, else at least 100 (422).
 - `disks` (Attributes List) The VM's disks and CD-ROM drives. To add a new empty disk use type volume with size_gb and datastore_id. An ISO is a cdrom disk with datastore_id and source. (see [below for nested schema](#nestedatt--disks))
 - `efi` (Boolean) Boots the VM with UEFI firmware instead of BIOS. A UEFI VM has no ide bus. Omitted is off.
-- `folder_id` (String) The UUID of the folder to file the resource in. Null or omitted takes it out of its folder.
+- `folder_id` (String) Files the VM in that VM folder, which needs vm.create there. Omitted, it is filed in none.
 - `ha_restart_priority` (String) The VM's HA restart priority; empty is cluster_default.
 - `hotplug` (Boolean) Turns on CPU and memory hot-plug: the VM can then grow its vCPUs and memory while it runs, up to its node's. Off by default.
 - `interfaces` (Attributes List) The VM's nics. Each sends network_id, and the control plane allocates its port. (see [below for nested schema](#nestedatt--interfaces))
@@ -63,16 +64,20 @@ resource "uru_vm" "web" {
 
 ### Read-Only
 
+- `cpu_baseline` (String) The CPU the VM booted with when it last started from off: host (its node's own CPU) or the model of the cluster CPU baseline it took then. It keeps it until it next starts from off, so a running VM may still have another than its cluster's cpu_baseline.
 - `created_at` (String) When the VM was created, as an RFC 3339 timestamp.
 - `ha_guest_monitoring` (String) Whether HA resets the VM once its Uru Tools stop answering: cluster_default follows its cluster's ha.guest_monitoring.
 - `ha_protection` (Attributes) Whether HA would restart the VM on another node if its node failed now. Only a single-VM Get fills it in: it costs a few lookups per VM. (see [below for nested schema](#nestedatt--ha_protection))
 - `has_host_devices` (Boolean) True when the VM has an attached USB or PCI passthrough device, which blocks migration. It lets a VM list render that gate without a live per-VM device-inventory round trip.
 - `id` (String) The VM's id. Every VM endpoint takes it as {id}.
+- `inaccessible` (Boolean) True when no online node reaches the datastore of one of its disks or CD-ROM drives (those carry inaccessible too). Derived on every read, never stored. Deleting it then removes it from Uru: its node powers it off and forgets it, the disks on those datastores stay untouched, and its other disks go or stay as delete_disks says.
+- `max_cpu_mhz` (Number) The most CPU the VM's vCPUs can use on its node without a limit, in MHz: its vCPUs times its node's CPU clock, 0 until the node has reported its clock. Read-only, from the node.
 - `max_memory_mb` (Number) The memory the VM can grow to while it runs with hot-plug on, in MiB: its node's memory in the 128 MiB steps a running VM grows by, 0 until the node has reported it. Read-only, from the node.
 - `max_vcpus` (Number) How many vCPUs the VM can grow to while it runs, with hot-plug on: its node's logical CPUs, at most 255. Read-only, from the node.
 - `network_pending_restart` (Boolean) True while the running VM still has a NIC wired the way an older release did it: its network configuration has already moved, and the next start applies it. Live migration is refused (409) until then. Derived from the node's live answer, never stored; false when the node did not answer.
 - `node_hostname` (String) The hostname of that node, for display.
 - `node_id` (String) The UUID of the node the VM is placed on.
+- `plugin` (String) The name of the plugin the VM was created through, absent for a VM created any other way.
 - `status` (String) The VM's state: creating (being built), running, stopped, error (the last operation failed), migrating (moving to another node), suspending (saving its memory to disk) or suspended.
 - `system` (Boolean) True for a VM the platform runs for itself, such as a VPN gateway. Such vms are hidden from lists unless asked for.
 
@@ -86,17 +91,25 @@ Required:
 Optional:
 
 - `bus` (String) How the guest sees the disk: virtio, scsi, sata or ide. Empty means scsi, or sata for a cdrom. The node reads any value other than virtio, ide or sata as scsi, so a misspelled bus attaches the disk on scsi. A cdrom is on sata or ide, and a UEFI VM has no ide.
-- `datastore_id` (String) The datastore a volume is created on, or the one holding a cdrom's ISO. Its id is in the datastore list.
+- `datastore_id` (String) The datastore a volume is created on, or the one holding a cdrom's ISO: an ISO image's own, which may be left out. Its id is in the datastore list.
 - `format` (String) The image format of a file or block disk: qcow2 or raw. Empty, or any other value, is read as raw.
 - `id` (String) The platform's id of an existing disk. Leave it out when creating.
+- `image_disk` (Number) Which of the image's disks, its index from 0. Left out is the first.
+- `image_id` (String) On a new volume disk, a disk image of the library (GET /images?kind=disk) one of whose disks it is copied from, instead of created empty: the VM's own copy, which the image's later changes or deletion never touch. Only a new volume disk takes one, on create or as a disk a reconfigure adds, on a datastore of any type. size_gb 0 is the image disk's size_gb, and a smaller one is refused. On a cdrom, an ISO of the library (GET /images?kind=iso) the drive holds, read in place: the ISO is not deleted while a drive holds it. Either needs image.use on the image.
+- `iops_limit` (Number) The most I/O operations a second the guest may do on the disk, reads and writes together: 0 is no limit, else 10 to 10000000. A cdrom takes none. It changes while the VM runs, applied at once. Omitted is no limit on a new disk, and keeps a kept disk's limit on reconfigure. It caps the guest's own I/O, never the platform's copies of the disk (backups, clones, moves).
 - `rbd_auth_username` (String) The Ceph user name an rbd disk connects as.
 - `rbd_hosts` (List of String) The Ceph monitors of an rbd disk, each as "host:port".
 - `rbd_secret_uuid` (String) The UUID of the Ceph secret, already defined on the node, that holds the key of rbd_auth_username. Used by rbd disks only.
 - `read_only` (Boolean) Attaches the disk read-only to the guest. Omitted is false (read-write).
 - `size_gb` (Number) The size of a volume in GiB (1 GiB is 1024 MiB), which must be above 0 on a create. A reconfigure grows a kept volume with a larger value, and 0 keeps its size. It is ignored for the other types.
-- `source` (String) What the disk opens, by type: a cdrom's ISO path relative to the root of its datastore (such as iso/debian.iso), or /usr/share/uru/media/uru-tools.iso with no datastore_id for the Uru Tools disc with the Windows VirtIO drivers (/usr/share/uru/media/virtio-win.iso, their older path, is still accepted), the absolute path of a file or block disk on the node, or the image of an rbd disk. Empty for a volume.
+- `source` (String) What the disk opens, by type: /usr/share/uru/media/uru-tools.iso with no datastore_id for a cdrom holding the Uru Tools disc with the Windows VirtIO drivers (/usr/share/uru/media/virtio-win.iso, their older path, is still accepted), the absolute path of a file or block disk on the node, or the image of an rbd disk. Empty for a volume and for a cdrom holding an ISO image. A cdrom that already holds a datastore's ISO file keeps its path here, relative to the datastore.
+- `throughput_limit_mbs` (Number) The most MB a second the guest may read and write on the disk together, 1 MB being 1048576 bytes: 0 is no limit, else 1 to 100000. A cdrom takes none. It changes while the VM runs, applied at once. Omitted is no limit on a new disk, and keeps a kept disk's limit on reconfigure. It caps the guest's own I/O, never the platform's copies of the disk (backups, clones, moves).
 - `type` (String) What the disk is: volume, cdrom, file, block or rbd. It decides which of the other fields apply.
-- `volume_id` (String) Takes over a disk no VM uses on datastore_id, an lvmthin or SAN datastore (as GET /datastores/{id}/volumes lists it), instead of creating one: the disk keeps its id, its size and what it holds. Only a volume disk takes one over, on create or as a disk a reconfigure adds, and only one with no snapshots. size_gb may be left out.
+- `volume_id` (String) Takes over a disk no VM uses on datastore_id (as GET /datastores/{id}/volumes lists it), a disk made before any VM or one a deleted VM left, instead of creating one: the disk keeps its id, its size and what it holds. Only a volume disk takes one over, on create or as a disk a reconfigure adds, and only one with no snapshots. size_gb may be left out. A disk on a Directory datastore is on one node, which the VM is created on, and a reconfigure takes it over only for a VM on that node. Needs datastore.allocate on the datastore.
+
+Read-Only:
+
+- `inaccessible` (Boolean) True when no online node reaches the disk's datastore. Deleting the VM then leaves the disk there untouched. Only a read of a VM sets it.
 
 
 <a id="nestedatt--interfaces"></a>
@@ -104,11 +117,11 @@ Optional:
 
 Optional:
 
-- `ip_address` (String) Requests a fixed address on a network with a managed subnet (422 elsewhere, or outside the subnet/range; 409 when taken). Empty allocates the next free one, or none on an unmanaged network.
+- `ip_address` (String) Requests a fixed address on a network with a managed subnet (422 elsewhere or outside the subnet/range, 409 when taken). Empty allocates a free one picked at random, or none on an unmanaged network.
 - `is_virtio` (Boolean) The model before nics had one, read only when Model is empty: virtio when true, e1000e when false.
 - `mac_address` (String) The NIC's MAC address, such as "52:54:00:12:34:56". When the NIC has a port, the port's address replaces it.
 - `model` (String) The NIC model: virtio, e1000e, e1000, rtl8139 or pcnet. The Realtek RTL8139 and AMD PCnet are for Windows XP and older, which have built-in drivers for them. Empty falls back to is_virtio.
-- `network_id` (String) The UUID of the network the NIC is on, and what a client sends: the control plane allocates the NIC's port and derives tap_dev and port_id from it. A NIC that carries its existing port_id (reconfigure) keeps that port, and a port_id on a different network is a 422; a NIC with neither is a 422. A backup records it too, so restore can re-attach once the original port is gone.
+- `network_id` (String) The UUID of the network the NIC is on, and what a client sends: the control plane allocates the NIC's port and derives tap_dev and port_id from it. A NIC that carries its existing port_id (reconfigure) keeps that port, and a port_id on a different network is a 422; a NIC with neither is a 422.
 - `port_id` (String) The UUID of the network port the NIC uses (see the network's ports). Leave it out when creating: it is allocated from network_id. Send it back unchanged on a reconfigure to keep the NIC's port.
 - `security_group_ids` (List of String) Attached to the NIC's port once it exists. A NIC with no IP (a network without a managed subnet) cannot join a group a remote_group rule names (422).
 - `tap_dev` (String) The name of the virtual device on the node that carries the NIC's traffic. Leave it out: it is taken from the NIC's port.
