@@ -1,4 +1,4 @@
-cluster_id string replace required
+access string computed
 created_at string computed
 id string computed
 name string required

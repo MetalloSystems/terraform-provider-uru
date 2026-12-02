@@ -1,11 +1,17 @@
 balancer_enabled boolean computed optional
-cluster_id string optional replace
+cluster_id string computed optional replace
+cpu_baseline string computed
+cpu_limit_mhz integer computed optional
 created_at string computed
 disks list(object) computed optional key=serial
 disks[].bus string computed optional
 disks[].datastore_id string computed optional
 disks[].format string optional
 disks[].id string computed optional
+disks[].image_disk integer optional
+disks[].image_id string computed optional
+disks[].inaccessible boolean computed
+disks[].iops_limit integer computed optional
 disks[].rbd_auth_username string computed optional
 disks[].rbd_hosts list(string) computed optional
 disks[].rbd_secret_uuid string computed optional
@@ -13,6 +19,7 @@ disks[].read_only boolean computed optional
 disks[].serial string required
 disks[].size_gb integer computed optional
 disks[].source string computed optional
+disks[].throughput_limit_mbs integer computed optional
 disks[].type string computed optional
 disks[].volume_id string optional
 efi boolean computed optional
@@ -25,6 +32,7 @@ ha_restart_priority string computed optional
 has_host_devices boolean computed
 hotplug boolean computed optional
 id string computed
+inaccessible boolean computed
 interfaces list(object) computed optional key=network_id
 interfaces[].ip_address string computed optional
 interfaces[].is_virtio boolean computed optional
@@ -35,6 +43,7 @@ interfaces[].network_name string computed
 interfaces[].port_id string computed optional
 interfaces[].security_group_ids list(string) computed optional
 interfaces[].tap_dev string computed optional
+max_cpu_mhz integer computed
 max_memory_mb integer computed
 max_vcpus integer computed
 memory_mb integer required
@@ -43,6 +52,7 @@ nested_virtualization boolean computed optional
 network_pending_restart boolean computed
 node_hostname string computed
 node_id string computed
+plugin string computed
 secure_boot boolean computed optional
 status string computed
 system boolean computed

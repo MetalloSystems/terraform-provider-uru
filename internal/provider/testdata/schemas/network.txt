@@ -11,6 +11,7 @@ dhcp_guard boolean computed optional
 dns_servers list(string) computed optional
 enable_dhcp boolean computed optional
 external boolean computed optional
+folder_id string computed
 gateway string computed optional
 id string computed
 ip_range_end string computed optional
@@ -18,8 +19,15 @@ ip_range_start string computed optional
 kind string computed optional replace
 mtu integer computed optional
 name string required
-other_cluster_count integer computed
+other_cluster_count integer computed deprecated
+other_clusters boolean computed
+other_router boolean computed
 outbound object computed
+outbound.cluster_external_ips list(object) computed
+outbound.cluster_external_ips[].cluster_id string computed
+outbound.cluster_external_ips[].ip_address string computed
+outbound.cluster_external_ips[].node_ids list(string) computed
+outbound.cluster_external_ips[].other_nodes boolean computed
 outbound.external_ip string computed
 outbound.external_network object computed
 outbound.external_network.id string computed

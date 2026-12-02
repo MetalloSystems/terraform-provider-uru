@@ -18,13 +18,16 @@ config.vg_name string computed
 folder_id string computed optional
 id string computed
 import_id string optional replace
+inaccessible boolean computed
 name string required
 node_id string computed optional replace
 nodes list(object) computed
 nodes[].hostname string computed
 nodes[].node_id string computed
 nodes[].state string computed
-other_cluster_count integer computed
+other_cluster_count integer computed deprecated
+other_clusters boolean computed
+other_nodes boolean computed
 task object computed
 task.id string computed
 task.progress integer computed

@@ -61,7 +61,7 @@ func TestTheVMKindFollowsTheAPI(t *testing.T) {
 		"name":                  {true, true, true, false},
 		"vcpus":                 {true, true, true, false},
 		"memory_mb":             {true, true, true, false},
-		"cluster_id":            {false, true, false, true},
+		"cluster_id":            {false, true, true, true},
 		"nested_virtualization": {false, true, true, false},
 		"ha_restart_priority":   {false, true, true, false},
 		"balancer_enabled":      {false, true, true, false},
