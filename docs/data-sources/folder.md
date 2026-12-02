@@ -24,12 +24,12 @@ data "uru_folder" "example" {
 ### Optional
 
 - `id` (String) The folder's UUID.
-- `name` (String) The folder's display name, 1 to 100 characters.
+- `name` (String) The folder's display name, 1 to 100 characters, unique among the folders of its resource_type under its parent.
 
 ### Read-Only
 
-- `cluster_id` (String) The UUID of the cluster the folder belongs to.
+- `access` (String) path for a folder the caller does not read but sees because something it reads is inside: only its id, name, resource type and parent are given. Absent otherwise.
 - `created_at` (String) When the folder was created.
-- `parent_id` (String) The UUID of the folder to create this one inside. Null or omitted creates it at the root. The parent must have the same resource_type and cluster_id.
-- `resource_type` (String) What the folder holds: vm or datastore.
+- `parent_id` (String) The UUID of the folder to create this one inside. Null or omitted creates it at the root. The parent must have the same resource_type.
+- `resource_type` (String) What the folder holds: vm, datastore, network (networks, routers and security groups) or image.
 - `updated_at` (String) When the folder was last renamed or moved.

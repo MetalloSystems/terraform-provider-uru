@@ -32,24 +32,27 @@ data "uru_network" "example" {
 - `built_in` (Boolean) True for the seeded Management network: it cannot be deleted.
 - `cidr` (String) Required for an overlay network (the default) and optional for a VLAN network, whose ports carry a MAC only without one (an external one needs it). An IPv4 subnet of /30 or wider.
 - `cluster_id` (String) Deprecated, name the clusters in cluster_ids instead. With cluster_ids, the network's primary cluster, one of them (422 otherwise). Alone, the network's one cluster. Neither means the deployment's only cluster, and is refused (422) once the deployment has two or more.
-- `cluster_ids` (List of String) The clusters the network is available in, one or more: vms in any of them can be on it. The caller must manage networks in every one.
+- `cluster_ids` (List of String) The clusters the network is available in, one or more: vms in any of them can be on it. Each needs cluster.attach.
 - `cluster_uplinks` (Attributes List) For a VLAN network, the uplink it rides in each cluster of cluster_ids that uplink_id does not cover: each one of that cluster's uplinks, or the built-in Management uplink, which a network rides in every one of its clusters or in none. uplink_id is the uplink of the network's primary cluster, and of every cluster when it is Management. (see [below for nested schema](#nestedatt--cluster_uplinks))
 - `dhcp_guard` (Boolean) Drops every DHCP server reply a VM on the network sends, so only the network's own DHCP answers its vms. Overlay networks only.
 - `dns_servers` (List of String) IPv4 addresses handed out through DHCP.
 - `enable_dhcp` (Boolean) Turns on DHCP, so vms get their address, gateway and DNS servers from the network. Off by default.
-- `external` (Boolean) Marks a VLAN network with a cidr as a router gateway and reserved IP pool.
-- `gateway` (String) The IPv4 address of the network's gateway, inside cidr. Optional. A router attached to the network uses it on that network. When empty, the first usable address of cidr is the router's.
+- `external` (Boolean) Marks a VLAN network with a cidr and a gateway as a router gateway and reserved IP pool.
+- `folder_id` (String) The Network folder the network is filed in; omitted when it is in none. The built-in Management network is never filed.
+- `gateway` (String) The IPv4 address of the network's gateway, inside cidr. Required on an external network (422 without one), since every router leaving through it takes its default route there, and optional otherwise. A router attached to the network uses it on that network. When empty, the first usable address of cidr is the router's.
 - `ip_range_end` (String) The last address vms may be given, inside cidr and not before ip_range_start. Set it together with ip_range_start. Empty means the whole subnet.
 - `ip_range_start` (String) The first address vms may be given, inside cidr. Set it together with ip_range_end. Empty means the whole subnet.
 - `kind` (String) Selects "overlay" (default) or "vlan"; "management" is never client-requestable. It exists only as the seeded built-in network. Checked by networkKindError rather than a oneof tag, so the retired "uplink" gets a 422 that names its replacement.
 - `mtu` (Number) What vms on the network see; omitted or 0 means 1500.
-- `other_cluster_count` (Number) How many more clusters the network is available in, which the caller cannot read and are not named.
+- `other_cluster_count` (Number, Deprecated) Deprecated, read other_clusters instead. 1 when the network is available in clusters the caller cannot read too, else 0, never a count of them.
+- `other_clusters` (Boolean) True when the network is available in clusters the caller cannot read too, never named or counted.
+- `other_router` (Boolean) True when the network is attached to a router the caller may not read. Its id and name are left out.
 - `outbound` (Attributes) How traffic from vms on this network leaves it: path says which way, and the rest is set only when path is "router": router is the router the network is attached to, external_network that router's external gateway network, external_ip its address there, and snat whether it rewrites the vms' addresses to external_ip. (see [below for nested schema](#nestedatt--outbound))
 - `router_id` (String) Attaches the new network to that router at its gateway; the network is deleted again if the attach fails.
 - `uplink_id` (String) The UUID of the uplink a VLAN network runs on. Required for a VLAN network and not used by an overlay one.
 - `uplink_name` (String) The name of the uplink in uplink_id, for display. Set only for a "vlan" network.
 - `vlan_id` (Number) The VLAN tag, 1 to 4094, of a VLAN network. Omitted means untagged.
-- `vm_count` (Number) The number of VM nics on this network.
+- `vm_count` (Number) The number of VM nics on this network that belong to vms the caller reads.
 
 <a id="nestedatt--cluster_uplinks"></a>
 ### Nested Schema for `cluster_uplinks`
@@ -66,15 +69,27 @@ Read-Only:
 
 Read-Only:
 
-- `external_ip` (String) The router's address on external_network; set only when path is "router".
-- `external_network` (Attributes) Each name a resource by its id and name: the router the network is attached to, and the external network that router's gateway sits on. Both are set only when path is "router". (see [below for nested schema](#nestedatt--outbound--external_network))
+- `cluster_external_ips` (Attributes List) The address the router's gateway holds on external_network in each of the network's clusters it routes: vms of each cluster leave through their own cluster's gateway, from its address. Set only when path is "router". (see [below for nested schema](#nestedatt--outbound--cluster_external_ips))
+- `external_ip` (String) Deprecated, read cluster_external_ips instead. The address vms of the cluster cluster_id shows leave from; set only when path is "router".
+- `external_network` (Attributes) Each name a resource by its id and name: the router the network is attached to, and the external network that router's gateway sits on. Each is set only when path is "router", and only for a caller who reads it. (see [below for nested schema](#nestedatt--outbound--external_network))
 - `path` (String) "router" when the network is attached to a router that has an external gateway: vms send to the router, which routes out through external_network from external_ip. With snat on, the router rewrites their addresses to external_ip, so they reach whatever the external network reaches. With snat off, they leave with their own addresses, and replies come back only if the upstream network routes the network's subnet to external_ip.
 
 Path is "upstream" for a VLAN network, or the Management network, that is not attached to such a router: vms sit directly on a physical network, and whether they get further depends on the routing there, which Uru neither configures nor sees.
 
 Path is "none" for an overlay network that is not attached to a router, or is attached to one without an external gateway: vms reach only the network itself and the networks that router connects.
-- `router` (Attributes) Each name a resource by its id and name: the router the network is attached to, and the external network that router's gateway sits on. Both are set only when path is "router". (see [below for nested schema](#nestedatt--outbound--router))
+- `router` (Attributes) Each name a resource by its id and name: the router the network is attached to, and the external network that router's gateway sits on. Each is set only when path is "router", and only for a caller who reads it. (see [below for nested schema](#nestedatt--outbound--router))
 - `snat` (Boolean) Whether the router rewrites the vms' addresses to external_ip; set only when path is "router".
+
+<a id="nestedatt--outbound--cluster_external_ips"></a>
+### Nested Schema for `outbound.cluster_external_ips`
+
+Read-Only:
+
+- `cluster_id` (String) The cluster.
+- `ip_address` (String) The gateway's address on the external network. In a request, empty allocates a free one picked at random.
+- `node_ids` (List of String) The gateway nodes there, highest priority first: the first is the preferred active node, the rest standbys. They are the external network's uplink nodes in the cluster, or every node of the cluster for a network on the built-in Management uplink. Omitted in a request.
+- `other_nodes` (Boolean) True when node_ids leaves out gateway nodes the caller may not read. Omitted in a request.
+
 
 <a id="nestedatt--outbound--external_network"></a>
 ### Nested Schema for `outbound.external_network`

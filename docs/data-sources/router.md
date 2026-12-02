@@ -28,20 +28,38 @@ data "uru_router" "example" {
 
 ### Read-Only
 
-- `cluster_id` (String) The cluster this router is attached to, not part of its identity. Empty means the deployment's only cluster, and is refused (422) once the deployment has two or more.
+- `cluster_id` (String) Deprecated, name the clusters in cluster_ids instead. With cluster_ids, the router's primary cluster, one of them (422 otherwise). Alone, the router's one cluster. Neither means the deployment's only cluster, and is refused (422) once the deployment has two or more.
+- `cluster_ids` (List of String) The clusters the router is available in, one or more: it routes networks of these clusters, with a gateway in each. Each needs cluster.attach.
+- `folder_id` (String) The Network folder the router is filed in; omitted when it is in none.
 - `gateway` (Attributes) The router's external gateway; omitted when it has none. (see [below for nested schema](#nestedatt--gateway))
-- `networks` (Attributes List) The networks attached to the router, each with the address the router holds on it, which is that network's gateway. (see [below for nested schema](#nestedatt--networks))
+- `networks` (Attributes List) The networks attached to the router that the caller reads, each with the address the router holds on it, which is that network's gateway. (see [below for nested schema](#nestedatt--networks))
+- `other_cluster_count` (Number, Deprecated) Deprecated, read other_clusters instead. 1 when the router is available in clusters the caller cannot read too, else 0, never a count of them.
+- `other_clusters` (Boolean) True when the router is available in clusters the caller cannot read too, never named or counted.
+- `other_networks` (Boolean) True when networks the caller may not read are attached too. They are never counted or named.
 
 <a id="nestedatt--gateway"></a>
 ### Nested Schema for `gateway`
 
 Read-Only:
 
-- `ip_address` (String) The router's address on the external network.
-- `network_id` (String) The UUID of the external network the gateway sits on.
-- `network_name` (String) The name of the network in network_id, for display.
-- `node_ids` (List of String) The gateway nodes, highest priority first: the first is the preferred active node, the rest standbys. They are the external network's uplink nodes, or every node of the cluster for a network on the built-in Management uplink.
+- `cluster_gateways` (Attributes List) The gateway in each cluster of cluster_ids, the router's primary first. (see [below for nested schema](#nestedatt--gateway--cluster_gateways))
+- `ip_address` (String) Deprecated, read cluster_gateways instead. The address of the gateway in the cluster cluster_id shows.
+- `network_id` (String) The UUID of the external network the gateway sits on. Empty when the caller may not read that network.
+- `network_name` (String) The name of the network in network_id, for display. Omitted when the caller may not read that network.
+- `node_ids` (List of String) Deprecated, read cluster_gateways instead. The gateway nodes in the cluster cluster_id shows.
+- `other_nodes` (Boolean) Deprecated, read cluster_gateways instead. True when node_ids leaves out gateway nodes the caller may not read.
 - `snat_enabled` (Boolean) True when the router rewrites the addresses of vms on its attached overlay networks to ip_address when they leave.
+
+<a id="nestedatt--gateway--cluster_gateways"></a>
+### Nested Schema for `gateway.cluster_gateways`
+
+Read-Only:
+
+- `cluster_id` (String) The cluster.
+- `ip_address` (String) The gateway's address on the external network. In a request, empty allocates a free one picked at random.
+- `node_ids` (List of String) The gateway nodes there, highest priority first: the first is the preferred active node, the rest standbys. They are the external network's uplink nodes in the cluster, or every node of the cluster for a network on the built-in Management uplink. Omitted in a request.
+- `other_nodes` (Boolean) True when node_ids leaves out gateway nodes the caller may not read. Omitted in a request.
+
 
 
 <a id="nestedatt--networks"></a>

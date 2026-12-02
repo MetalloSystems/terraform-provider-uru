@@ -54,7 +54,7 @@ func TestResourceSchemaFlagsFollowTheAPI(t *testing.T) {
 	}{
 		"vm.id":                        {vm["id"], flagsOfAttr{computed: true}},
 		"vm.name":                      {vm["name"], flagsOfAttr{required: true}},
-		"vm.cluster_id":                {vm["cluster_id"], flagsOfAttr{optional: true}},
+		"vm.cluster_id":                {vm["cluster_id"], flagsOfAttr{optional: true, computed: true}},
 		"vm.folder_id":                 {vm["folder_id"], flagsOfAttr{optional: true, computed: true}},
 		"vm.status":                    {vm["status"], flagsOfAttr{computed: true}},
 		"vm.disks":                     {vm["disks"], flagsOfAttr{optional: true, computed: true}},
@@ -75,7 +75,7 @@ func TestResourceSchemaPlanModifiers(t *testing.T) {
 	vm := resourceSchema(builtKinds(t)["vm"]).Attributes
 	for name, want := range map[string][]string{
 		"id":         {"Once set, the value of this attribute in state will not change."},
-		"cluster_id": nil,
+		"cluster_id": {"Once set, the value of this attribute in state will not change.", "If the value of this attribute changes, Terraform will destroy and recreate the resource."},
 		"folder_id":  {"Once set, the value of this attribute in state will not change."},
 		"vcpus":      nil,
 		"status":     nil,
@@ -137,14 +137,11 @@ func TestEveryAttributeTypeHasAModifierForItsFlags(t *testing.T) {
 
 func TestDataSourceSchemaLooksUpByIDOrName(t *testing.T) {
 	vm := dataSourceSchema(builtKinds(t)["vm"]).Attributes
-	for name, want := range map[string][2]bool{"id": {true, true}, "name": {true, true}, "vcpus": {false, true}, "status": {false, true}} {
+	for name, want := range map[string][2]bool{"id": {true, true}, "name": {true, true}, "vcpus": {false, true}, "status": {false, true}, "cluster_id": {false, true}} {
 		a := vm[name]
 		if a.IsOptional() != want[0] || a.IsComputed() != want[1] || a.IsRequired() {
 			t.Errorf("%s: optional %v computed %v", name, a.IsOptional(), a.IsComputed())
 		}
-	}
-	if _, ok := vm["cluster_id"]; ok {
-		t.Error("an attribute the read does not return has no place in a data source")
 	}
 	disks := vm["disks"].(dschema.ListNestedAttribute).NestedObject.Attributes
 	if _, ok := disks["format"]; ok || !disks["bus"].IsComputed() {

@@ -1,9 +1,17 @@
 cluster_id string computed optional replace
+cluster_ids list(string) computed optional replace
+folder_id string computed
 gateway object computed
+gateway.cluster_gateways list(object) computed
+gateway.cluster_gateways[].cluster_id string computed
+gateway.cluster_gateways[].ip_address string computed
+gateway.cluster_gateways[].node_ids list(string) computed
+gateway.cluster_gateways[].other_nodes boolean computed
 gateway.ip_address string computed
 gateway.network_id string computed
 gateway.network_name string computed
 gateway.node_ids list(string) computed
+gateway.other_nodes boolean computed
 gateway.snat_enabled boolean computed
 id string computed
 name string required
@@ -11,3 +19,6 @@ networks list(object) computed
 networks[].id string computed
 networks[].ip string computed
 networks[].name string computed
+other_cluster_count integer computed deprecated
+other_clusters boolean computed
+other_networks boolean computed

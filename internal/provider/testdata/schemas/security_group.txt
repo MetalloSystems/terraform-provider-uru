@@ -1,3 +1,4 @@
 description string computed optional
+folder_id string computed
 id string computed
 name string required
