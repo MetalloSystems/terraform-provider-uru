@@ -803,8 +803,12 @@
                         "type": "string"
                     },
                     "user_data": {
-                        "description": "The cloud-init user-data document.",
+                        "description": "The cloud-init user-data document. Empty when user_data_hidden.",
                         "type": "string"
+                    },
+                    "user_data_hidden": {
+                        "description": "True when the caller may not change the VM's settings (vm.reconfigure): the user data, which often holds passwords and keys, is then left out.",
+                        "type": "boolean"
                     },
                     "vm_id": {
                         "description": "The UUID of the VM the config belongs to.",
@@ -1606,7 +1610,7 @@
                         "type": "string"
                     },
                     "format": {
-                        "description": "The image format of a file or block disk: qcow2 or raw. Empty, or any other value, is read as raw.",
+                        "description": "Not used: it was the image format of a file or block disk, which a request can no longer add, and it is not stored.",
                         "enum": [
                             "qcow2",
                             "raw",
@@ -1615,7 +1619,7 @@
                         "type": "string"
                     },
                     "id": {
-                        "description": "The platform's id of an existing disk. Leave it out when creating.",
+                        "description": "The platform's id of a disk the VM has, its disk record's id. A reconfigure keeps that disk, and refuses (422) an id that is none of the VM's disks, one sent twice, or one sent with another serial than its disk's: a kept disk keeps its serial, so to give a disk another one, remove it and add a new disk. Leave it out when creating and for a disk a reconfigure adds, a disk taken over (volume_id) among them.",
                         "type": "string"
                     },
                     "image_disk": {
@@ -1652,7 +1656,7 @@
                         "type": "boolean"
                     },
                     "serial": {
-                        "description": "Names the disk within its VM, and is how a reconfigure tells which disk is which. It must be unique in the VM.",
+                        "description": "Names the disk within its VM. It must be unique in the VM: a create with two disks sharing one, or a disk a reconfigure adds under one another disk of the request has, is refused (422). A reconfigure keeps a disk sent without an id by its serial: of the VM's disks no id names, the first with that serial, so disks sharing one, from before serials were unique, pair in their order.",
                         "type": "string"
                     },
                     "size_gb": {
@@ -1660,7 +1664,7 @@
                         "type": "integer"
                     },
                     "source": {
-                        "description": "What the disk opens, by type: /usr/share/uru/media/uru-tools.iso with no datastore_id for a cdrom holding the Uru Tools disc with the Windows VirtIO drivers (/usr/share/uru/media/virtio-win.iso, their older path, is still accepted), the absolute path of a file or block disk on the node, or the image of an rbd disk. Empty for a volume and for a cdrom holding an ISO image. A cdrom that already holds a datastore's ISO file keeps its path here, relative to the datastore.",
+                        "description": "What the disk opens, by type: /usr/share/uru/media/uru-tools.iso with no datastore_id for a cdrom holding the Uru Tools disc with the Windows VirtIO drivers (/usr/share/uru/media/virtio-win.iso, their older path, is still accepted), or the image of an rbd disk. Empty for a volume and for a cdrom holding an ISO image. A cdrom that already holds a datastore's ISO file keeps its path here, relative to the datastore, and a file or block disk a VM already has its absolute path on the node.",
                         "type": "string"
                     },
                     "throughput_limit_mbs": {
@@ -1669,18 +1673,16 @@
                         "type": "integer"
                     },
                     "type": {
-                        "description": "What the disk is: volume, cdrom, file, block or rbd. It decides which of the other fields apply.",
+                        "description": "What the disk is: volume, cdrom or rbd. It decides which of the other fields apply. A file or block disk a VM already has is sent back as it is on a reconfigure.",
                         "enum": [
                             "volume",
                             "cdrom",
-                            "file",
-                            "block",
                             "rbd"
                         ],
                         "type": "string"
                     },
                     "volume_id": {
-                        "description": "Takes over a disk no VM uses on datastore_id (as GET /datastores/{id}/volumes lists it), a disk made before any VM or one a deleted VM left, instead of creating one: the disk keeps its id, its size and what it holds. Only a volume disk takes one over, on create or as a disk a reconfigure adds, and only one with no snapshots. size_gb may be left out. A disk on a Directory datastore is on one node, which the VM is created on, and a reconfigure takes it over only for a VM on that node. Needs datastore.allocate on the datastore.",
+                        "description": "Takes over a disk no VM uses on datastore_id (as GET /datastores/{id}/volumes lists it), a disk made before any VM or one a deleted VM left, instead of creating one: the disk keeps its id, its size and what it holds. Only a volume disk takes one over, on create or as a disk a reconfigure adds, so one sent with an id is refused (422), and only one with no snapshots. size_gb may be left out. A disk on a Directory datastore is on one node, which the VM is created on, and a reconfigure takes it over only for a VM on that node. Needs datastore.allocate on the datastore.",
                         "type": "string"
                     }
                 },
@@ -1704,7 +1706,7 @@
                         "type": "string"
                     },
                     "id": {
-                        "description": "The platform's UUID of this disk. Use it to keep the disk on a reconfigure.",
+                        "description": "The platform's UUID of this disk. Send it back as the disk's id to keep the disk on a reconfigure.",
                         "type": "string"
                     },
                     "image_id": {
@@ -1740,7 +1742,7 @@
                         "type": "boolean"
                     },
                     "serial": {
-                        "description": "Names the disk within its VM. It is unique in the VM.",
+                        "description": "Names the disk within its VM. Disks of a VM from before serials had to be unique may share one.",
                         "type": "string"
                     },
                     "size_gb": {
@@ -1756,7 +1758,7 @@
                         "type": "integer"
                     },
                     "type": {
-                        "description": "What the disk is: volume (a disk the platform created and owns), cdrom (a CD-ROM drive), file (an image file on the node), block (a block device of the node) or rbd (a Ceph image).",
+                        "description": "What the disk is: volume (a disk the platform created and owns), cdrom (a CD-ROM drive), rbd (a Ceph image), or, on a VM made before they were retired, file (an image file on the node) or block (a block device of the node). A request can no longer add a file or block disk.",
                         "enum": [
                             "volume",
                             "cdrom",
@@ -2705,7 +2707,7 @@
             "HostDisk": {
                 "properties": {
                     "datastore_id": {
-                        "description": "Name the lvmthin datastore already built on the disk, if any.",
+                        "description": "Name the datastore already built on the disk, if any. Left out, with its name, for a datastore the caller may not read, and the reason then says only that a datastore uses the disk.",
                         "type": "string"
                     },
                     "datastore_name": {
@@ -2713,7 +2715,7 @@
                         "type": "string"
                     },
                     "findings": {
-                        "description": "Everything found on the disk.",
+                        "description": "Everything found on the disk. A finding that names a datastore the caller may not read is listed without its detail, which carries the datastore's id.",
                         "items": {
                             "$ref": "#/components/schemas/HostDiskFinding"
                         },
@@ -3226,7 +3228,7 @@
                         "type": "string"
                     },
                     "port_id": {
-                        "description": "The UUID of the network port the NIC uses (see the network's ports). Leave it out when creating: it is allocated from network_id. Send it back unchanged on a reconfigure to keep the NIC's port.",
+                        "description": "The UUID of the network port the NIC uses (see the network's ports). Leave it out when creating: it is allocated from network_id. Send it back unchanged on a reconfigure to keep the NIC's port. A port the VM does not have needs network_id beside it, naming its network (422 without).",
                         "type": "string"
                     },
                     "security_group_ids": {
@@ -3635,6 +3637,181 @@
                     "workload_balancing": {
                         "description": "True when the license allows enabling and changing the workload balancer.",
                         "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "LoadBalancerHealthCheck": {
+                "description": "How the members are probed. Off, every member's health reads unknown.",
+                "properties": {
+                    "enabled": {
+                        "description": "Whether members are probed. A member found offline gets no traffic until it is online again.",
+                        "type": "boolean"
+                    },
+                    "healthy_threshold": {
+                        "description": "Good probes before an offline member is online again, 1 to 10. 0 on a request means 2.",
+                        "type": "integer"
+                    },
+                    "interval_seconds": {
+                        "description": "Seconds between probes, 1 to 300. 0 on a request means 10.",
+                        "type": "integer"
+                    },
+                    "timeout_seconds": {
+                        "description": "Seconds a probe waits for an answer, 1 to the interval. 0 on a request means 5, or the interval when that is shorter.",
+                        "type": "integer"
+                    },
+                    "unhealthy_threshold": {
+                        "description": "Failed probes before an online member is offline, 1 to 10. 0 on a request means 3.",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "LoadBalancerInfo": {
+                "properties": {
+                    "created_at": {
+                        "description": "When the load balancer was created.",
+                        "type": "string"
+                    },
+                    "health_check": {
+                        "$ref": "#/components/schemas/LoadBalancerHealthCheck"
+                    },
+                    "listeners": {
+                        "description": "The ports the load balancer answers on, by protocol then port.",
+                        "items": {
+                            "$ref": "#/components/schemas/LoadBalancerListener"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "members": {
+                        "description": "The VM ports traffic is spread over, each serving every listener.",
+                        "items": {
+                            "$ref": "#/components/schemas/LoadBalancerMember"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "name": {
+                        "description": "The load balancer's name, unique on its router.",
+                        "type": "string"
+                    },
+                    "router_id": {
+                        "description": "The UUID of the router the load balancer is on.",
+                        "type": "string"
+                    },
+                    "router_name": {
+                        "description": "The name of the router in router_id, for display.",
+                        "type": "string"
+                    },
+                    "session_affinity_timeout_seconds": {
+                        "description": "How many seconds a client keeps going to the member it was first sent to. 0 sends each new connection to any member.",
+                        "type": "integer"
+                    },
+                    "uuid": {
+                        "description": "The load balancer's UUID.",
+                        "type": "string"
+                    },
+                    "vip": {
+                        "$ref": "#/components/schemas/LoadBalancerVIP"
+                    }
+                },
+                "type": "object"
+            },
+            "LoadBalancerListener": {
+                "properties": {
+                    "backend_port": {
+                        "description": "The port of each member traffic is forwarded to.",
+                        "type": "integer"
+                    },
+                    "port": {
+                        "description": "The port of the load balancer's address.",
+                        "type": "integer"
+                    },
+                    "protocol": {
+                        "description": "The protocol the listener forwards.",
+                        "enum": [
+                            "tcp",
+                            "udp"
+                        ],
+                        "type": "string"
+                    },
+                    "uuid": {
+                        "description": "The listener's UUID.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "LoadBalancerMember": {
+                "properties": {
+                    "health": {
+                        "description": "The member's health on each listener, read when the load balancer is.",
+                        "items": {
+                            "$ref": "#/components/schemas/LoadBalancerMemberHealth"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "ip_address": {
+                        "description": "The port's address, which traffic is forwarded to.",
+                        "type": "string"
+                    },
+                    "network_id": {
+                        "description": "The UUID of the network the port is on, empty when the caller may not read that network.",
+                        "type": "string"
+                    },
+                    "port_id": {
+                        "description": "The UUID of the member's port.",
+                        "type": "string"
+                    },
+                    "vm_id": {
+                        "description": "The UUID of the VM the port belongs to, left out when the caller may not read that VM.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "LoadBalancerMemberHealth": {
+                "properties": {
+                    "listener_id": {
+                        "description": "The UUID of the listener.",
+                        "type": "string"
+                    },
+                    "status": {
+                        "description": "online: it answers on the listener's backend port and gets traffic. offline: it does not, and gets none. unknown: health checks are off, or the member has not been probed yet (it still gets traffic), or its health could not be read.",
+                        "enum": [
+                            "online",
+                            "offline",
+                            "unknown"
+                        ],
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "LoadBalancerVIP": {
+                "description": "The address the load balancer answers on.",
+                "properties": {
+                    "cluster_id": {
+                        "description": "For an address on the external network, the UUID of the cluster whose gateway serves it. Empty for an address on an attached network.",
+                        "type": "string"
+                    },
+                    "external": {
+                        "description": "Whether the address is on the router's external network, so it is reached from outside.",
+                        "type": "boolean"
+                    },
+                    "ip_address": {
+                        "description": "The load balancer's address.",
+                        "type": "string"
+                    },
+                    "network_id": {
+                        "description": "The UUID of the network the address is on, empty when the caller may not read that network.",
+                        "type": "string"
+                    },
+                    "network_name": {
+                        "description": "The name of the network in network_id, for display, empty when network_id is.",
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -5640,6 +5817,9 @@
                         "description": "The cluster.",
                         "type": "string"
                     },
+                    "load_balancers": {
+                        "$ref": "#/components/schemas/UsageNames"
+                    },
                     "networks": {
                         "$ref": "#/components/schemas/UsageNames"
                     },
@@ -5814,7 +5994,7 @@
                         "type": "string"
                     },
                     "findings": {
-                        "description": "Everything found on it, as the first node that sees it reports.",
+                        "description": "Everything found on it, as the first node that sees it reports. A volume group of a datastore the caller may not read is listed without its name, which carries the datastore's id.",
                         "items": {
                             "$ref": "#/components/schemas/HostDiskFinding"
                         },
@@ -7032,7 +7212,7 @@
                         "type": "string"
                     },
                     "result": {
-                        "description": "The operation's own result, a JSON object whose shape depends on Type. Null when the task has none.",
+                        "description": "The operation's own result, a JSON object whose shape depends on Type. Null when the task has none, and for a vm.exec task (what the command printed) to a caller without vm.guest.write on its VM.",
                         "type": ["object", "null"]
                     },
                     "status": {
@@ -7074,7 +7254,7 @@
                 "type": "object"
             },
             "TaskInitiator": {
-                "description": "Who started the task. Served to any holder of task.read on it, as vSphere shows who started a task, so the name reaches MCP clients' read tools too. Null for a task whose initiator is unknown: one started before initiators were recorded, with no audit entry to recover it from, or one still running when they began to be.",
+                "description": "Who started the task. Served to any holder of task.read on it, so the name reaches MCP clients' read tools too. Null for a task whose initiator is unknown: one started before initiators were recorded, with no audit entry to recover it from, or one still running when they began to be.",
                 "properties": {
                     "channel": {
                         "description": "The surface the request came in through: ui, api or mcp. Empty for uru and when it was not recorded.",
@@ -7456,7 +7636,7 @@
                 "type": "object"
             },
             "UsageNames": {
-                "description": "The reserved IPs of the cluster associated through the router, named by address.",
+                "description": "The router's load balancers whose address its gateway in the cluster serves from outside.",
                 "properties": {
                     "count": {
                         "description": "How many of them the caller reads.",
@@ -8749,15 +8929,19 @@
                         "type": "string"
                     },
                     "script": {
-                        "description": "The script the tools run after the setup.",
+                        "description": "The script the tools run after the setup. Empty when script_hidden.",
                         "type": "string"
                     },
                     "script_exit_code": {
                         "description": "The script's exit code, -1 when the guest restarted while it ran. 0 until it ran.",
                         "type": "integer"
                     },
+                    "script_hidden": {
+                        "description": "True when the caller may not change the VM's settings (vm.reconfigure): the script and what it wrote, which may hold passwords and keys, are then left out.",
+                        "type": "boolean"
+                    },
                     "script_output": {
-                        "description": "The end of what the script wrote, at most 2 KiB.",
+                        "description": "The end of what the script wrote, at most 2 KiB. Empty when script_hidden.",
                         "type": "string"
                     },
                     "script_ran": {
@@ -9409,6 +9593,26 @@
                 "properties": {
                     "data": {
                         "$ref": "#/components/schemas/LicenseInfo"
+                    }
+                },
+                "type": "object"
+            },
+            "LoadBalancerEnvelope": {
+                "properties": {
+                    "data": {
+                        "$ref": "#/components/schemas/LoadBalancerInfo"
+                    }
+                },
+                "type": "object"
+            },
+            "LoadBalancerListEnvelope": {
+                "properties": {
+                    "data": {
+                        "items": {
+                            "$ref": "#/components/schemas/LoadBalancerInfo"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     }
                 },
                 "type": "object"
@@ -10896,24 +11100,25 @@
                         "type": "string"
                     },
                     "node_id": {
-                        "description": "The node of a Directory datastore whose copy holds the upload and the\nimage, or the node a SAN or Ceph RBD upload was staged on. Leave it\nout otherwise.",
+                        "description": "The node the upload was staged on, which upload_id needs on any\ndatastore but an LVM-Thin one, and the node of a Directory datastore\nwhose copy holds the image. Leave it out otherwise.",
                         "type": "string"
                     },
                     "path": {
-                        "description": "A file already uploaded to a Directory or NFS datastore, relative to\nit, such as uploads/noble.img (POST /datastores/{id}/files/uploads),\nwhich also needs datastore.files. Give one of path, upload_id, url and\nvm_id.",
-                        "maxLength": 1024,
-                        "type": "string"
+                        "description": "Deprecated, and refused (422) when set: a file already on a datastore is\nno longer an image's source. Leave it out, then stage the file with POST\n/datastores/{id}/image-uploads and give its upload_id.",
+                        "type": "string",
+                        "deprecated": true
                     },
                     "remove_source": {
-                        "description": "Delete the uploaded file once the image is written. Refused while a\nVM's CD/DVD drive holds it.",
-                        "type": "boolean"
+                        "description": "Deprecated, and refused (422) when set: an upload is taken whole by the\nimage, so no source file is left to remove. Leave it out.",
+                        "type": "boolean",
+                        "deprecated": true
                     },
                     "sha256": {
                         "description": "The download's SHA-256, checked before it is read. Optional.",
                         "type": "string"
                     },
                     "upload_id": {
-                        "description": "An upload staged in a volume of an LVM-Thin, SAN or Ceph RBD\ndatastore (POST /datastores/{id}/image-uploads).",
+                        "description": "An upload staged on a node of the datastore (POST\n/datastores/{id}/image-uploads), with the node_id it answered for any\ndatastore but an LVM-Thin one. Give one of upload_id, url and vm_id.",
                         "type": "string"
                     },
                     "url": {
@@ -10929,6 +11134,54 @@
                 "required": [
                     "datastore_id",
                     "name"
+                ],
+                "type": "object"
+            },
+            "createLoadBalancerRequest": {
+                "properties": {
+                    "health_check": {
+                        "$ref": "#/components/schemas/loadBalancerHealthCheckRequest"
+                    },
+                    "listeners": {
+                        "description": "The ports the load balancer answers on, at most 64. More can be added later.",
+                        "items": {
+                            "$ref": "#/components/schemas/loadBalancerListenerRequest"
+                        },
+                        "maxItems": 64,
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "members": {
+                        "description": "The VM ports traffic is spread over, at most 256. More can be added later.",
+                        "items": {
+                            "$ref": "#/components/schemas/loadBalancerMemberRequest"
+                        },
+                        "maxItems": 256,
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "name": {
+                        "description": "The load balancer's name, unique on its router.",
+                        "maxLength": 63,
+                        "type": "string"
+                    },
+                    "router_id": {
+                        "description": "The UUID of the router the load balancer is on.",
+                        "type": "string"
+                    },
+                    "session_affinity_timeout_seconds": {
+                        "description": "How many seconds, 0 to 65535, a client keeps going to the member it was first sent to. Omitted or 0 sends each new connection to any member.",
+                        "maximum": 65535,
+                        "minimum": 0,
+                        "type": "integer"
+                    },
+                    "vip": {
+                        "$ref": "#/components/schemas/loadBalancerVIPRequest"
+                    }
+                },
+                "required": [
+                    "name",
+                    "router_id"
                 ],
                 "type": "object"
             },
@@ -11337,7 +11590,7 @@
                         "uniqueItems": false
                     },
                     "path": {
-                        "description": "The absolute directory on the node that a dir datastore uses. Empty means a default directory named after the datastore.",
+                        "description": "Leave empty. A dir datastore always uses a default directory named after the datastore on each node, so a create giving a path is refused, and an update may only send back the path the datastore already has.",
                         "type": "string"
                     },
                     "raid_level": {
@@ -11398,7 +11651,7 @@
                         "uniqueItems": false
                     },
                     "path": {
-                        "description": "The directory on the node that a dir datastore uses.",
+                        "description": "The directory on each node that a dir datastore uses, set only on one made with a path of its own before paths were refused. Empty means its default directory.",
                         "type": "string"
                     },
                     "raid_level": {
@@ -11687,7 +11940,6 @@
                     },
                     "path": {
                         "description": "Where the file is stored, relative to the datastore, such as iso/debian-13.iso.",
-                        "maxLength": 1024,
                         "type": "string"
                     },
                     "sha256": {
@@ -11696,13 +11948,108 @@
                     },
                     "url": {
                         "description": "The http or https address the node downloads the file from.",
-                        "maxLength": 4096,
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "loadBalancerHealthCheckRequest": {
+                "description": "How members are probed, replacing the current settings. Omitted keeps them.",
+                "properties": {
+                    "enabled": {
+                        "description": "Whether members are probed. A member found offline gets no traffic until it is online again. Required: the health check replaces the current settings whole, so one sent without it would turn probing off.",
+                        "type": "boolean"
+                    },
+                    "healthy_threshold": {
+                        "description": "Good probes before an offline member is online again, 1 to 10. Omitted means 2.",
+                        "maximum": 10,
+                        "minimum": 0,
+                        "type": "integer"
+                    },
+                    "interval_seconds": {
+                        "description": "Seconds between probes, 1 to 300. Omitted means 10.",
+                        "maximum": 300,
+                        "minimum": 0,
+                        "type": "integer"
+                    },
+                    "timeout_seconds": {
+                        "description": "Seconds a probe waits for an answer, 1 to the interval. Omitted means 5, or the interval when that is shorter.",
+                        "maximum": 300,
+                        "minimum": 0,
+                        "type": "integer"
+                    },
+                    "unhealthy_threshold": {
+                        "description": "Failed probes before an online member is offline, 1 to 10. Omitted means 3.",
+                        "maximum": 10,
+                        "minimum": 0,
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "enabled"
+                ],
+                "type": "object"
+            },
+            "loadBalancerListenerRequest": {
+                "properties": {
+                    "backend_port": {
+                        "description": "The port of each member traffic is forwarded to, 1 to 65535.",
+                        "maximum": 65535,
+                        "minimum": 1,
+                        "type": "integer"
+                    },
+                    "port": {
+                        "description": "The port of the load balancer's address, 1 to 65535.",
+                        "maximum": 65535,
+                        "minimum": 1,
+                        "type": "integer"
+                    },
+                    "protocol": {
+                        "description": "The protocol to forward.",
+                        "enum": [
+                            "tcp",
+                            "udp"
+                        ],
                         "type": "string"
                     }
                 },
                 "required": [
-                    "path",
-                    "url"
+                    "backend_port",
+                    "port",
+                    "protocol"
+                ],
+                "type": "object"
+            },
+            "loadBalancerMemberRequest": {
+                "properties": {
+                    "port_id": {
+                        "description": "The UUID of a VM's port on an overlay network the router serves.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "port_id"
+                ],
+                "type": "object"
+            },
+            "loadBalancerVIPRequest": {
+                "description": "Where the load balancer answers.",
+                "properties": {
+                    "cluster_id": {
+                        "description": "For an address on the external network, the UUID of the cluster whose gateway serves it, one the router has a gateway in. Omitted means the router's own cluster. Refused (422) for an address on an attached network.",
+                        "type": "string"
+                    },
+                    "ip_address": {
+                        "description": "The IPv4 address to answer on. Omitted means the next free address of the network. A taken address is refused with 409.",
+                        "type": "string"
+                    },
+                    "network_id": {
+                        "description": "The UUID of the network the address is on: the router's external network, reached from outside, or an overlay network attached to the router.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "network_id"
                 ],
                 "type": "object"
             },
@@ -11777,7 +12124,6 @@
                     },
                     "path": {
                         "description": "Relative to the datastore, e.g. \"iso/debian-13.iso\".",
-                        "maxLength": 1024,
                         "type": "string"
                     },
                     "sha256": {
@@ -11786,19 +12132,15 @@
                     },
                     "size": {
                         "description": "The total size of the file in bytes.",
-                        "minimum": 0,
                         "type": "integer"
                     }
                 },
-                "required": [
-                    "path"
-                ],
                 "type": "object"
             },
             "openImageUploadRequest": {
                 "properties": {
                     "node_id": {
-                        "description": "The node to stage the upload on, for a SAN or Ceph RBD datastore. Left\nout, control picks one; an LVM-Thin datastore's is its own node.",
+                        "description": "The node to stage the upload on: required for a Directory datastore,\nwhose image is kept on that node, optional for an NFS, SAN or Ceph RBD\none, where control picks one when it is left out. An LVM-Thin\ndatastore's is its own node.",
                         "type": "string"
                     },
                     "sha256": {
@@ -11821,7 +12163,7 @@
                         "type": "integer"
                     },
                     "disks": {
-                        "description": "Disks, as in createVMRequest: a kept disk is named by its serial, and a larger size_gb grows a kept volume (0 keeps its size).",
+                        "description": "Disks, as in createVMRequest: a kept disk is named by its serial, and a larger size_gb grows a kept volume (0 keeps its size). Leaving it out (or null) keeps every disk the VM has, and an empty list removes them all.",
                         "items": {
                             "$ref": "#/components/schemas/DiskInput"
                         },
@@ -11837,7 +12179,7 @@
                         "type": "boolean"
                     },
                     "interfaces": {
-                        "description": "Interfaces, as in createVMRequest: a NIC keeping its port_id keeps its port, one with only network_id gets a new one, and a port no longer listed is released once the reconfigure succeeds.",
+                        "description": "Interfaces, as in createVMRequest: a NIC keeping its port_id keeps its port, one with only network_id gets a new one, and a port no longer listed is released once the reconfigure succeeds. Leaving it out (or null) keeps every NIC the VM has, and an empty list removes them all.",
                         "items": {
                             "$ref": "#/components/schemas/IfaceInput"
                         },
@@ -12234,7 +12576,7 @@
                         "type": "string"
                     },
                     "client_secret": {
-                        "description": "The new OIDC client secret, or bind password for ldap and active_directory. Empty keeps the stored one. It is never returned.",
+                        "description": "The new OIDC client secret, or bind password for ldap and active_directory. Empty keeps the stored one, except when config.issuer, config.host, config.security, config.insecure_skip_verify or config.ca_cert changes, which needs it again (422 without). It is never returned.",
                         "type": "string"
                     },
                     "config": {
@@ -12266,6 +12608,26 @@
                         "description": "A new name, unique among images.",
                         "maxLength": 255,
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "updateLoadBalancerRequest": {
+                "properties": {
+                    "health_check": {
+                        "$ref": "#/components/schemas/loadBalancerHealthCheckRequest"
+                    },
+                    "name": {
+                        "description": "A new name, unique on the router. Omitted keeps the name.",
+                        "maxLength": 63,
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "session_affinity_timeout_seconds": {
+                        "description": "How many seconds, 0 to 65535, a client keeps going to the member it was first sent to. Omitted keeps the current value.",
+                        "maximum": 65535,
+                        "minimum": 0,
+                        "type": "integer"
                     }
                 },
                 "type": "object"
@@ -17871,6 +18233,8 @@
         },
         "/datastores/{id}/files": {
             "delete": {
+                "deprecated": true,
+                "description": "Always refused (422): datastore files are no longer served. An image is added from a file staged with POST /datastores/{id}/image-uploads, then POST /images with its upload_id. The answer is the same whether or not the datastore exists or the caller can read it.",
                 "operationId": "DeleteDatastoreFile",
                 "parameters": [
                     {
@@ -17893,7 +18257,7 @@
                         }
                     },
                     {
-                        "description": "Node holding the file; required for a node-local (dir) datastore",
+                        "description": "Node holding the file, required for a node-local (dir) datastore",
                         "in": "query",
                         "name": "node_id",
                         "schema": {
@@ -17913,16 +18277,6 @@
                         },
                         "description": "OK"
                     },
-                    "400": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Bad Request"
-                    },
                     "401": {
                         "content": {
                             "application/json": {
@@ -17933,36 +18287,6 @@
                         },
                         "description": "Unauthorized"
                     },
-                    "403": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Forbidden"
-                    },
-                    "404": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Not Found"
-                    },
-                    "409": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Conflict"
-                    },
                     "422": {
                         "content": {
                             "application/json": {
@@ -17972,16 +18296,6 @@
                             }
                         },
                         "description": "Unprocessable Entity"
-                    },
-                    "500": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Internal Server Error"
                     }
                 },
                 "security": [
@@ -17989,12 +18303,14 @@
                         "OAuth2": []
                     }
                 ],
-                "summary": "Delete datastore file",
+                "summary": "Delete datastore file (refused)",
                 "tags": [
                     "datastores"
                 ]
             },
             "get": {
+                "deprecated": true,
+                "description": "Always refused (422): datastore files are no longer served. An image is added from a file staged with POST /datastores/{id}/image-uploads, then POST /images with its upload_id. The answer is the same whether or not the datastore exists or the caller can read it.",
                 "operationId": "ListDatastoreFiles",
                 "parameters": [
                     {
@@ -18008,7 +18324,7 @@
                         }
                     },
                     {
-                        "description": "Directory relative to the datastore; empty is its root",
+                        "description": "Directory relative to the datastore, empty for its root",
                         "in": "query",
                         "name": "path",
                         "schema": {
@@ -18016,7 +18332,7 @@
                         }
                     },
                     {
-                        "description": "Node to read from; required for a node-local (dir) datastore",
+                        "description": "Node to read from, required for a node-local (dir) datastore",
                         "in": "query",
                         "name": "node_id",
                         "schema": {
@@ -18036,16 +18352,6 @@
                         },
                         "description": "OK"
                     },
-                    "400": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Bad Request"
-                    },
                     "401": {
                         "content": {
                             "application/json": {
@@ -18056,36 +18362,6 @@
                         },
                         "description": "Unauthorized"
                     },
-                    "403": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Forbidden"
-                    },
-                    "404": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Not Found"
-                    },
-                    "409": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Conflict"
-                    },
                     "422": {
                         "content": {
                             "application/json": {
@@ -18095,16 +18371,6 @@
                             }
                         },
                         "description": "Unprocessable Entity"
-                    },
-                    "500": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Internal Server Error"
                     }
                 },
                 "security": [
@@ -18112,7 +18378,7 @@
                         "OAuth2": []
                     }
                 ],
-                "summary": "List datastore files",
+                "summary": "List datastore files (refused)",
                 "tags": [
                     "datastores"
                 ]
@@ -18120,6 +18386,8 @@
         },
         "/datastores/{id}/files/import": {
             "post": {
+                "deprecated": true,
+                "description": "Always refused (422): datastore files are no longer served. An image is added from a file staged with POST /datastores/{id}/image-uploads, then POST /images with its upload_id, or from a URL with POST /images and its url. The answer is the same whether or not the datastore exists or the caller can read it.",
                 "operationId": "ImportDatastoreFile",
                 "parameters": [
                     {
@@ -18157,16 +18425,6 @@
                         },
                         "description": "Accepted"
                     },
-                    "400": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Bad Request"
-                    },
                     "401": {
                         "content": {
                             "application/json": {
@@ -18177,46 +18435,6 @@
                         },
                         "description": "Unauthorized"
                     },
-                    "403": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Forbidden"
-                    },
-                    "404": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Not Found"
-                    },
-                    "409": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Conflict"
-                    },
-                    "413": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Request Entity Too Large"
-                    },
                     "422": {
                         "content": {
                             "application/json": {
@@ -18226,16 +18444,6 @@
                             }
                         },
                         "description": "Unprocessable Entity"
-                    },
-                    "500": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Internal Server Error"
                     }
                 },
                 "security": [
@@ -18243,7 +18451,7 @@
                         "OAuth2": []
                     }
                 ],
-                "summary": "Import a datastore file from a URL",
+                "summary": "Import a datastore file from a URL (refused)",
                 "tags": [
                     "datastores"
                 ]
@@ -18251,6 +18459,8 @@
         },
         "/datastores/{id}/files/uploads": {
             "post": {
+                "deprecated": true,
+                "description": "Always refused (422): datastore files are no longer served. Stage an image's file with POST /datastores/{id}/image-uploads instead. The answer is the same whether or not the datastore exists or the caller can read it.",
                 "operationId": "OpenDatastoreUpload",
                 "parameters": [
                     {
@@ -18288,16 +18498,6 @@
                         },
                         "description": "OK"
                     },
-                    "400": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Bad Request"
-                    },
                     "401": {
                         "content": {
                             "application/json": {
@@ -18308,46 +18508,6 @@
                         },
                         "description": "Unauthorized"
                     },
-                    "403": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Forbidden"
-                    },
-                    "404": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Not Found"
-                    },
-                    "409": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Conflict"
-                    },
-                    "413": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Request Entity Too Large"
-                    },
                     "422": {
                         "content": {
                             "application/json": {
@@ -18357,16 +18517,6 @@
                             }
                         },
                         "description": "Unprocessable Entity"
-                    },
-                    "500": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Internal Server Error"
                     }
                 },
                 "security": [
@@ -18374,7 +18524,7 @@
                         "OAuth2": []
                     }
                 ],
-                "summary": "Start a datastore upload",
+                "summary": "Start a datastore upload (refused)",
                 "tags": [
                     "datastores"
                 ]
@@ -18382,6 +18532,8 @@
         },
         "/datastores/{id}/files/uploads/{upload_id}": {
             "delete": {
+                "deprecated": true,
+                "description": "Always refused (422): datastore files are no longer served. Abort an image's upload with DELETE /datastores/{id}/image-uploads/{upload_id}. The answer is the same whether or not the datastore exists or the caller can read it.",
                 "operationId": "AbortDatastoreUpload",
                 "parameters": [
                     {
@@ -18405,7 +18557,7 @@
                         }
                     },
                     {
-                        "description": "Node holding the upload; required for a node-local (dir) datastore",
+                        "description": "Node holding the upload, required for a node-local (dir) datastore",
                         "in": "query",
                         "name": "node_id",
                         "schema": {
@@ -18425,16 +18577,6 @@
                         },
                         "description": "OK"
                     },
-                    "400": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Bad Request"
-                    },
                     "401": {
                         "content": {
                             "application/json": {
@@ -18445,36 +18587,6 @@
                         },
                         "description": "Unauthorized"
                     },
-                    "403": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Forbidden"
-                    },
-                    "404": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Not Found"
-                    },
-                    "409": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Conflict"
-                    },
                     "422": {
                         "content": {
                             "application/json": {
@@ -18484,16 +18596,6 @@
                             }
                         },
                         "description": "Unprocessable Entity"
-                    },
-                    "500": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Internal Server Error"
                     }
                 },
                 "security": [
@@ -18501,12 +18603,14 @@
                         "OAuth2": []
                     }
                 ],
-                "summary": "Abort a datastore upload",
+                "summary": "Abort a datastore upload (refused)",
                 "tags": [
                     "datastores"
                 ]
             },
             "get": {
+                "deprecated": true,
+                "description": "Always refused (422): datastore files are no longer served. Read an image's upload with GET /datastores/{id}/image-uploads/{upload_id}. The answer is the same whether or not the datastore exists or the caller can read it.",
                 "operationId": "GetDatastoreUpload",
                 "parameters": [
                     {
@@ -18530,7 +18634,7 @@
                         }
                     },
                     {
-                        "description": "Node holding the upload; required for a node-local (dir) datastore",
+                        "description": "Node holding the upload, required for a node-local (dir) datastore",
                         "in": "query",
                         "name": "node_id",
                         "schema": {
@@ -18550,16 +18654,6 @@
                         },
                         "description": "OK"
                     },
-                    "400": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Bad Request"
-                    },
                     "401": {
                         "content": {
                             "application/json": {
@@ -18570,36 +18664,6 @@
                         },
                         "description": "Unauthorized"
                     },
-                    "403": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Forbidden"
-                    },
-                    "404": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Not Found"
-                    },
-                    "409": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Conflict"
-                    },
                     "422": {
                         "content": {
                             "application/json": {
@@ -18609,16 +18673,6 @@
                             }
                         },
                         "description": "Unprocessable Entity"
-                    },
-                    "500": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Internal Server Error"
                     }
                 },
                 "security": [
@@ -18626,12 +18680,14 @@
                         "OAuth2": []
                     }
                 ],
-                "summary": "Get a datastore upload",
+                "summary": "Get a datastore upload (refused)",
                 "tags": [
                     "datastores"
                 ]
             },
             "put": {
+                "deprecated": true,
+                "description": "Always refused (422): datastore files are no longer served. Send an image's chunks with PUT /datastores/{id}/image-uploads/{upload_id}. The answer is the same whether or not the datastore exists or the caller can read it.",
                 "operationId": "UploadDatastoreChunk",
                 "parameters": [
                     {
@@ -18664,7 +18720,7 @@
                         }
                     },
                     {
-                        "description": "Node holding the upload; required for a node-local (dir) datastore",
+                        "description": "Node holding the upload, required for a node-local (dir) datastore",
                         "in": "query",
                         "name": "node_id",
                         "schema": {
@@ -18694,16 +18750,6 @@
                         },
                         "description": "OK"
                     },
-                    "400": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Bad Request"
-                    },
                     "401": {
                         "content": {
                             "application/json": {
@@ -18714,36 +18760,6 @@
                         },
                         "description": "Unauthorized"
                     },
-                    "403": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Forbidden"
-                    },
-                    "404": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Not Found"
-                    },
-                    "409": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Conflict"
-                    },
                     "422": {
                         "content": {
                             "application/json": {
@@ -18753,26 +18769,6 @@
                             }
                         },
                         "description": "Unprocessable Entity"
-                    },
-                    "500": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Internal Server Error"
-                    },
-                    "502": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Bad Gateway"
                     }
                 },
                 "security": [
@@ -18780,7 +18776,7 @@
                         "OAuth2": []
                     }
                 ],
-                "summary": "Upload a datastore chunk",
+                "summary": "Upload a datastore chunk (refused)",
                 "tags": [
                     "datastores"
                 ]
@@ -18788,6 +18784,8 @@
         },
         "/datastores/{id}/files/uploads/{upload_id}/complete": {
             "post": {
+                "deprecated": true,
+                "description": "Always refused (422): datastore files are no longer served. Complete an image's upload with POST /datastores/{id}/image-uploads/{upload_id}/complete. The answer is the same whether or not the datastore exists or the caller can read it.",
                 "operationId": "CompleteDatastoreUpload",
                 "parameters": [
                     {
@@ -18811,7 +18809,7 @@
                         }
                     },
                     {
-                        "description": "Node holding the upload; required for a node-local (dir) datastore",
+                        "description": "Node holding the upload, required for a node-local (dir) datastore",
                         "in": "query",
                         "name": "node_id",
                         "schema": {
@@ -18831,16 +18829,6 @@
                         },
                         "description": "OK"
                     },
-                    "400": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Bad Request"
-                    },
                     "401": {
                         "content": {
                             "application/json": {
@@ -18851,36 +18839,6 @@
                         },
                         "description": "Unauthorized"
                     },
-                    "403": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Forbidden"
-                    },
-                    "404": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Not Found"
-                    },
-                    "409": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Conflict"
-                    },
                     "422": {
                         "content": {
                             "application/json": {
@@ -18890,16 +18848,6 @@
                             }
                         },
                         "description": "Unprocessable Entity"
-                    },
-                    "500": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                }
-                            }
-                        },
-                        "description": "Internal Server Error"
                     }
                 },
                 "security": [
@@ -18907,7 +18855,7 @@
                         "OAuth2": []
                     }
                 ],
-                "summary": "Complete a datastore upload",
+                "summary": "Complete a datastore upload (refused)",
                 "tags": [
                     "datastores"
                 ]
@@ -19374,7 +19322,7 @@
                         "OAuth2": []
                     }
                 ],
-                "summary": "Start an image upload into a block datastore",
+                "summary": "Start an image upload",
                 "tags": [
                     "images"
                 ]
@@ -20269,6 +20217,16 @@
                             }
                         },
                         "description": "Internal Server Error"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Service Unavailable"
                     }
                 },
                 "security": [
@@ -20465,6 +20423,16 @@
                             }
                         },
                         "description": "Internal Server Error"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Service Unavailable"
                     }
                 },
                 "security": [
@@ -20709,6 +20677,16 @@
                             }
                         },
                         "description": "Internal Server Error"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Service Unavailable"
                     }
                 },
                 "security": [
@@ -22579,7 +22557,7 @@
                 ]
             },
             "patch": {
-                "description": "Requires the admin role. provider_type cannot be changed. An empty client_secret keeps the currently stored one. A request made with an API token answers 403: sign in to do it.",
+                "description": "Requires the admin role. provider_type cannot be changed. An empty client_secret keeps the currently stored one, unless config.issuer, config.host, config.security, config.insecure_skip_verify or config.ca_cert changes, which needs it again (422 without). A request made with an API token answers 403: sign in to do it.",
                 "operationId": "UpdateIdentityProvider",
                 "parameters": [
                     {
@@ -25031,6 +25009,930 @@
                 "summary": "Install license key",
                 "tags": [
                     "license"
+                ]
+            }
+        },
+        "/load-balancers": {
+            "get": {
+                "operationId": "ListLoadBalancers",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/LoadBalancerListEnvelope"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2": []
+                    }
+                ],
+                "summary": "List load balancers",
+                "tags": [
+                    "load-balancers"
+                ]
+            },
+            "post": {
+                "operationId": "CreateLoadBalancer",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/createLoadBalancerRequest",
+                                "summary": "body",
+                                "description": "Router, address, listeners and members"
+                            }
+                        }
+                    },
+                    "description": "Router, address, listeners and members",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/LoadBalancerEnvelope"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unprocessable Entity"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2": []
+                    }
+                ],
+                "summary": "Create load balancer",
+                "tags": [
+                    "load-balancers"
+                ]
+            }
+        },
+        "/load-balancers/{id}": {
+            "delete": {
+                "operationId": "DeleteLoadBalancer",
+                "parameters": [
+                    {
+                        "description": "Load balancer UUID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Envelope"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2": []
+                    }
+                ],
+                "summary": "Delete load balancer",
+                "tags": [
+                    "load-balancers"
+                ]
+            },
+            "get": {
+                "operationId": "GetLoadBalancer",
+                "parameters": [
+                    {
+                        "description": "Load balancer UUID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/LoadBalancerEnvelope"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2": []
+                    }
+                ],
+                "summary": "Get load balancer",
+                "tags": [
+                    "load-balancers"
+                ]
+            },
+            "patch": {
+                "operationId": "UpdateLoadBalancer",
+                "parameters": [
+                    {
+                        "description": "Load balancer UUID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/updateLoadBalancerRequest",
+                                "summary": "body",
+                                "description": "What to change"
+                            }
+                        }
+                    },
+                    "description": "What to change",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/LoadBalancerEnvelope"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unprocessable Entity"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2": []
+                    }
+                ],
+                "summary": "Update load balancer",
+                "tags": [
+                    "load-balancers"
+                ]
+            }
+        },
+        "/load-balancers/{id}/listeners": {
+            "post": {
+                "operationId": "AddLoadBalancerListener",
+                "parameters": [
+                    {
+                        "description": "Load balancer UUID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/loadBalancerListenerRequest",
+                                "summary": "body",
+                                "description": "Protocol and ports"
+                            }
+                        }
+                    },
+                    "description": "Protocol and ports",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/LoadBalancerEnvelope"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unprocessable Entity"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2": []
+                    }
+                ],
+                "summary": "Add load balancer listener",
+                "tags": [
+                    "load-balancers"
+                ]
+            }
+        },
+        "/load-balancers/{id}/listeners/{listenerId}": {
+            "delete": {
+                "operationId": "RemoveLoadBalancerListener",
+                "parameters": [
+                    {
+                        "description": "Load balancer UUID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Listener UUID",
+                        "in": "path",
+                        "name": "listenerId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/LoadBalancerEnvelope"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2": []
+                    }
+                ],
+                "summary": "Remove load balancer listener",
+                "tags": [
+                    "load-balancers"
+                ]
+            }
+        },
+        "/load-balancers/{id}/members": {
+            "post": {
+                "operationId": "AddLoadBalancerMember",
+                "parameters": [
+                    {
+                        "description": "Load balancer UUID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/loadBalancerMemberRequest",
+                                "summary": "body",
+                                "description": "The port to add"
+                            }
+                        }
+                    },
+                    "description": "The port to add",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/LoadBalancerEnvelope"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unprocessable Entity"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2": []
+                    }
+                ],
+                "summary": "Add load balancer member",
+                "tags": [
+                    "load-balancers"
+                ]
+            }
+        },
+        "/load-balancers/{id}/members/{portId}": {
+            "delete": {
+                "operationId": "RemoveLoadBalancerMember",
+                "parameters": [
+                    {
+                        "description": "Load balancer UUID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The member's port UUID",
+                        "in": "path",
+                        "name": "portId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/LoadBalancerEnvelope"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2": []
+                    }
+                ],
+                "summary": "Remove load balancer member",
+                "tags": [
+                    "load-balancers"
                 ]
             }
         },
@@ -44389,6 +45291,7 @@
                 ]
             },
             "post": {
+                "description": "A disk is a new volume (type volume with size_gb and datastore_id), a CD-ROM drive (cdrom) or a Ceph image (rbd). A file or a block device of the node cannot be attached (422). An rbd disk needs the node.passthrough privilege on the fleet (403).",
                 "operationId": "CreateVM",
                 "requestBody": {
                     "content": {
@@ -44493,6 +45396,16 @@
                             }
                         },
                         "description": "Internal Server Error"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Service Unavailable"
                     }
                 },
                 "security": [
@@ -44714,7 +45627,7 @@
                 ]
             },
             "patch": {
-                "description": "A running VM takes the change live: with hotplug on, vCPUs and memory raised up to what its node has, the VM record's max_vcpus and max_memory_mb (memory in steps of 128 MiB, as far as its node has room), NICs and virtio/scsi disks added or removed, a disk grown, a CD-ROM's ISO changed or ejected, and cpu_limit_mhz or a disk's iops_limit and throughput_limit_mbs set or cleared. On a running VM anything else is a 409: lowering vCPUs or memory, raising them without hotplug or past its node, changing efi, tpm, secure_boot, video_model, nested_virtualization, hotplug or a NIC's model, and adding or removing a sata/ide disk or a CD-ROM drive. A setting left out (efi, tpm, secure_boot, nested_virtualization, hotplug, video_model, cpu_limit_mhz) keeps the VM's current value. Send false to turn one off, or a cpu_limit_mhz of 0 to remove the limit. disks is the VM's whole disk set. A disk sent with the serial, type and datastore it has is kept, and a kept disk's datastore or type cannot change (422). A larger size_gb grows a volume disk, and 0 or none keeps its size. A kept disk sent without iops_limit or throughput_limit_mbs keeps its limit, and 0 removes it. A disk never shrinks and only a volume disk grows (422), and none grows while the VM has snapshots (409). A new disk or ISO, or a grown disk, must be on a datastore of the VM's cluster that its node has mounted (422). A change the running guest could not take after all is written for its next start, and the task ends with a warning naming it.",
+                "description": "A running VM takes the change live: with hotplug on, vCPUs and memory raised up to what its node has, the VM record's max_vcpus and max_memory_mb (memory in steps of 128 MiB, as far as its node has room), NICs and virtio/scsi disks added or removed, a disk grown, a CD-ROM's ISO changed or ejected, and cpu_limit_mhz or a disk's iops_limit and throughput_limit_mbs set or cleared. On a running VM anything else is a 409: lowering vCPUs or memory, raising them without hotplug or past its node, changing efi, tpm, secure_boot, video_model, nested_virtualization, hotplug or a NIC's model, and adding or removing a sata/ide disk or a CD-ROM drive. A setting left out (efi, tpm, secure_boot, nested_virtualization, hotplug, video_model, cpu_limit_mhz) keeps the VM's current value. Send false to turn one off, or a cpu_limit_mhz of 0 to remove the limit. disks is the VM's whole disk set, and interfaces its whole NIC set: leaving either out (or null) keeps every disk or NIC the VM has, written nowhere, and an empty list removes them all. A disk sent with its id is kept as that disk, and an id that is none of the VM's disks, or one sent twice, is a 422. A disk sent without an id is kept by its serial, disks sharing a serial in their order, and is otherwise new. A disk added takes a serial no other disk sent has (422). A kept disk's datastore, type or serial cannot change (422), and a disk taken over (volume_id) is sent without an id (422). A larger size_gb grows a volume disk, and 0 or none keeps its size. A kept disk sent without iops_limit or throughput_limit_mbs keeps its limit, and 0 removes it. A disk never shrinks and only a volume disk grows (422), and none grows while the VM has snapshots (409). A new disk or ISO, or a grown disk, must be on a datastore of the VM's cluster that its node has mounted (422). A file or block disk the VM has, from before they were retired, is kept only when sent back with the serial, type, source and read_only it has, in any state, and no file or block disk is added (422). An rbd disk added, or one whose image, rbd_* fields or read_only change, needs the node.passthrough privilege on the fleet (403). A change the running guest could not take after all is written for its next start, and the task ends with a warning naming it.",
                 "operationId": "ReconfigureVM",
                 "parameters": [
                     {
@@ -44847,6 +45760,16 @@
                             }
                         },
                         "description": "Internal Server Error"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Service Unavailable"
                     }
                 },
                 "security": [
@@ -45513,6 +46436,7 @@
                 ]
             },
             "post": {
+                "description": "The VM takes the device from its node, so attaching one needs the node.passthrough privilege on the fleet as well as vm.reconfigure on the VM (403). Listing a VM's devices needs vm.read and detaching one vm.reconfigure, on the VM alone.",
                 "operationId": "AttachHostDevice",
                 "parameters": [
                     {
