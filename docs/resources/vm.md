@@ -86,14 +86,14 @@ resource "uru_vm" "web" {
 
 Required:
 
-- `serial` (String) Names the disk within its VM, and is how a reconfigure tells which disk is which. It must be unique in the VM.
+- `serial` (String) Names the disk within its VM. It must be unique in the VM: a create with two disks sharing one, or a disk a reconfigure adds under one another disk of the request has, is refused (422). A reconfigure keeps a disk sent without an id by its serial: of the VM's disks no id names, the first with that serial, so disks sharing one, from before serials were unique, pair in their order.
 
 Optional:
 
 - `bus` (String) How the guest sees the disk: virtio, scsi, sata or ide. Empty means scsi, or sata for a cdrom. The node reads any value other than virtio, ide or sata as scsi, so a misspelled bus attaches the disk on scsi. A cdrom is on sata or ide, and a UEFI VM has no ide.
 - `datastore_id` (String) The datastore a volume is created on, or the one holding a cdrom's ISO: an ISO image's own, which may be left out. Its id is in the datastore list.
-- `format` (String) The image format of a file or block disk: qcow2 or raw. Empty, or any other value, is read as raw.
-- `id` (String) The platform's id of an existing disk. Leave it out when creating.
+- `format` (String) Not used: it was the image format of a file or block disk, which a request can no longer add, and it is not stored.
+- `id` (String) The platform's id of a disk the VM has, its disk record's id. A reconfigure keeps that disk, and refuses (422) an id that is none of the VM's disks, one sent twice, or one sent with another serial than its disk's: a kept disk keeps its serial, so to give a disk another one, remove it and add a new disk. Leave it out when creating and for a disk a reconfigure adds, a disk taken over (volume_id) among them.
 - `image_disk` (Number) Which of the image's disks, its index from 0. Left out is the first.
 - `image_id` (String) On a new volume disk, a disk image of the library (GET /images?kind=disk) one of whose disks it is copied from, instead of created empty: the VM's own copy, which the image's later changes or deletion never touch. Only a new volume disk takes one, on create or as a disk a reconfigure adds, on a datastore of any type. size_gb 0 is the image disk's size_gb, and a smaller one is refused. On a cdrom, an ISO of the library (GET /images?kind=iso) the drive holds, read in place: the ISO is not deleted while a drive holds it. Either needs image.use on the image.
 - `iops_limit` (Number) The most I/O operations a second the guest may do on the disk, reads and writes together: 0 is no limit, else 10 to 10000000. A cdrom takes none. It changes while the VM runs, applied at once. Omitted is no limit on a new disk, and keeps a kept disk's limit on reconfigure. It caps the guest's own I/O, never the platform's copies of the disk (backups, clones, moves).
@@ -102,10 +102,10 @@ Optional:
 - `rbd_secret_uuid` (String) The UUID of the Ceph secret, already defined on the node, that holds the key of rbd_auth_username. Used by rbd disks only.
 - `read_only` (Boolean) Attaches the disk read-only to the guest. Omitted is false (read-write).
 - `size_gb` (Number) The size of a volume in GiB (1 GiB is 1024 MiB), which must be above 0 on a create. A reconfigure grows a kept volume with a larger value, and 0 keeps its size. It is ignored for the other types.
-- `source` (String) What the disk opens, by type: /usr/share/uru/media/uru-tools.iso with no datastore_id for a cdrom holding the Uru Tools disc with the Windows VirtIO drivers (/usr/share/uru/media/virtio-win.iso, their older path, is still accepted), the absolute path of a file or block disk on the node, or the image of an rbd disk. Empty for a volume and for a cdrom holding an ISO image. A cdrom that already holds a datastore's ISO file keeps its path here, relative to the datastore.
+- `source` (String) What the disk opens, by type: /usr/share/uru/media/uru-tools.iso with no datastore_id for a cdrom holding the Uru Tools disc with the Windows VirtIO drivers (/usr/share/uru/media/virtio-win.iso, their older path, is still accepted), or the image of an rbd disk. Empty for a volume and for a cdrom holding an ISO image. A cdrom that already holds a datastore's ISO file keeps its path here, relative to the datastore, and a file or block disk a VM already has its absolute path on the node.
 - `throughput_limit_mbs` (Number) The most MB a second the guest may read and write on the disk together, 1 MB being 1048576 bytes: 0 is no limit, else 1 to 100000. A cdrom takes none. It changes while the VM runs, applied at once. Omitted is no limit on a new disk, and keeps a kept disk's limit on reconfigure. It caps the guest's own I/O, never the platform's copies of the disk (backups, clones, moves).
-- `type` (String) What the disk is: volume, cdrom, file, block or rbd. It decides which of the other fields apply.
-- `volume_id` (String) Takes over a disk no VM uses on datastore_id (as GET /datastores/{id}/volumes lists it), a disk made before any VM or one a deleted VM left, instead of creating one: the disk keeps its id, its size and what it holds. Only a volume disk takes one over, on create or as a disk a reconfigure adds, and only one with no snapshots. size_gb may be left out. A disk on a Directory datastore is on one node, which the VM is created on, and a reconfigure takes it over only for a VM on that node. Needs datastore.allocate on the datastore.
+- `type` (String) What the disk is: volume, cdrom or rbd. It decides which of the other fields apply. A file or block disk a VM already has is sent back as it is on a reconfigure.
+- `volume_id` (String) Takes over a disk no VM uses on datastore_id (as GET /datastores/{id}/volumes lists it), a disk made before any VM or one a deleted VM left, instead of creating one: the disk keeps its id, its size and what it holds. Only a volume disk takes one over, on create or as a disk a reconfigure adds, so one sent with an id is refused (422), and only one with no snapshots. size_gb may be left out. A disk on a Directory datastore is on one node, which the VM is created on, and a reconfigure takes it over only for a VM on that node. Needs datastore.allocate on the datastore.
 
 Read-Only:
 
@@ -122,7 +122,7 @@ Optional:
 - `mac_address` (String) The NIC's MAC address, such as "52:54:00:12:34:56". When the NIC has a port, the port's address replaces it.
 - `model` (String) The NIC model: virtio, e1000e, e1000, rtl8139 or pcnet. The Realtek RTL8139 and AMD PCnet are for Windows XP and older, which have built-in drivers for them. Empty falls back to is_virtio.
 - `network_id` (String) The UUID of the network the NIC is on, and what a client sends: the control plane allocates the NIC's port and derives tap_dev and port_id from it. A NIC that carries its existing port_id (reconfigure) keeps that port, and a port_id on a different network is a 422; a NIC with neither is a 422.
-- `port_id` (String) The UUID of the network port the NIC uses (see the network's ports). Leave it out when creating: it is allocated from network_id. Send it back unchanged on a reconfigure to keep the NIC's port.
+- `port_id` (String) The UUID of the network port the NIC uses (see the network's ports). Leave it out when creating: it is allocated from network_id. Send it back unchanged on a reconfigure to keep the NIC's port. A port the VM does not have needs network_id beside it, naming its network (422 without).
 - `security_group_ids` (List of String) Attached to the NIC's port once it exists. A NIC with no IP (a network without a managed subnet) cannot join a group a remote_group rule names (422).
 - `tap_dev` (String) The name of the virtual device on the node that carries the NIC's traffic. Leave it out: it is taken from the NIC's port.
 

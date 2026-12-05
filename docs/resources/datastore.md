@@ -60,7 +60,7 @@ Optional:
 - `export` (String) The path the NFS server exports, for nfs.
 - `lun_wwid` (String) The LUN a SAN datastore is built on, by the WWID the cluster's LUN list (GET /clusters/{id}/san/luns) reports.
 - `monitors` (List of String) The addresses of the Ceph monitors, each as host:port, for rbd. At least one is required.
-- `path` (String) The absolute directory on the node that a dir datastore uses. Empty means a default directory named after the datastore.
+- `path` (String) Leave empty. A dir datastore always uses a default directory named after the datastore on each node, so a create giving a path is refused, and an update may only send back the path the datastore already has.
 - `raid_level` (String) How an lvmthin datastore spreads its data across Devices: none (no redundancy, at least 1 disk), raid1 (2), raid5 (3), raid6 (5) or raid10 (an even number, at least 4).
 - `rbd_pool` (String) The name of the Ceph pool, for rbd.
 - `server` (String) The host name or IP address of the NFS server, for nfs.

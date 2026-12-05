@@ -2,6 +2,167 @@
 
 Each release of this provider is built from one Uru release.
 
+## 0.7.0-rc.2
+
+Built from the Uru 0.7 release line.
+
+Supports: Uru 0.7.x.
+
+### Deprecations
+
+- `DELETE /datastores/{id}/files`: endpoint deprecated
+- `GET /datastores/{id}/files`: endpoint deprecated
+- `POST /datastores/{id}/files/import`: endpoint deprecated
+- `POST /datastores/{id}/files/uploads`: endpoint deprecated
+- `DELETE /datastores/{id}/files/uploads/{upload_id}`: endpoint deprecated
+- `GET /datastores/{id}/files/uploads/{upload_id}`: endpoint deprecated
+- `PUT /datastores/{id}/files/uploads/{upload_id}`: endpoint deprecated
+- `POST /datastores/{id}/files/uploads/{upload_id}/complete`: endpoint deprecated
+- `POST /images`: request property `path` deprecated
+- `POST /images`: request property `remove_source` deprecated
+
+### API changes since 0.7.0-rc.1
+
+#### DELETE /datastores/{id}/files
+- endpoint deprecated
+- removed the non-success response with the status `400`
+- removed the non-success response with the status `403`
+- removed the non-success response with the status `404`
+- removed the non-success response with the status `409`
+- removed the non-success response with the status `500`
+
+#### GET /datastores/{id}/files
+- endpoint deprecated
+- removed the non-success response with the status `400`
+- removed the non-success response with the status `403`
+- removed the non-success response with the status `404`
+- removed the non-success response with the status `409`
+- removed the non-success response with the status `500`
+
+#### POST /datastores/{id}/files/import
+- endpoint deprecated
+- the request property `path` became optional
+- the request property `url` became optional
+- the `path` request property's maxLength was unset from `1024`
+- the `url` request property's maxLength was unset from `4096`
+- removed the non-success response with the status `400`
+- removed the non-success response with the status `403`
+- removed the non-success response with the status `404`
+- removed the non-success response with the status `409`
+- removed the non-success response with the status `413`
+- removed the non-success response with the status `500`
+
+#### POST /datastores/{id}/files/uploads
+- endpoint deprecated
+- the request property `path` became optional
+- the `path` request property's maxLength was unset from `1024`
+- the `size` request property's min was unset from `0.00`
+- removed the non-success response with the status `400`
+- removed the non-success response with the status `403`
+- removed the non-success response with the status `404`
+- removed the non-success response with the status `409`
+- removed the non-success response with the status `413`
+- removed the non-success response with the status `500`
+
+#### DELETE /datastores/{id}/files/uploads/{upload_id}
+- endpoint deprecated
+- removed the non-success response with the status `400`
+- removed the non-success response with the status `403`
+- removed the non-success response with the status `404`
+- removed the non-success response with the status `409`
+- removed the non-success response with the status `500`
+
+#### GET /datastores/{id}/files/uploads/{upload_id}
+- endpoint deprecated
+- removed the non-success response with the status `400`
+- removed the non-success response with the status `403`
+- removed the non-success response with the status `404`
+- removed the non-success response with the status `409`
+- removed the non-success response with the status `500`
+
+#### PUT /datastores/{id}/files/uploads/{upload_id}
+- endpoint deprecated
+- removed the non-success response with the status `400`
+- removed the non-success response with the status `403`
+- removed the non-success response with the status `404`
+- removed the non-success response with the status `409`
+- removed the non-success response with the status `500`
+- removed the non-success response with the status `502`
+
+#### POST /datastores/{id}/files/uploads/{upload_id}/complete
+- endpoint deprecated
+- removed the non-success response with the status `400`
+- removed the non-success response with the status `403`
+- removed the non-success response with the status `404`
+- removed the non-success response with the status `409`
+- removed the non-success response with the status `500`
+
+#### GET /datastores/{id}/stats
+- added the non-success response with the status `503`
+
+#### GET /datastores/{id}/volumes
+- added the non-success response with the status `503`
+
+#### DELETE /datastores/{id}/volumes/{disk_id}
+- added the non-success response with the status `503`
+
+#### POST /images
+- request property `path` deprecated
+- request property `remove_source` deprecated
+- the `path` request property's maxLength was unset from `1024`
+
+#### GET /load-balancers
+- endpoint added
+
+#### POST /load-balancers
+- endpoint added
+
+#### DELETE /load-balancers/{id}
+- endpoint added
+
+#### GET /load-balancers/{id}
+- endpoint added
+
+#### PATCH /load-balancers/{id}
+- endpoint added
+
+#### POST /load-balancers/{id}/listeners
+- endpoint added
+
+#### DELETE /load-balancers/{id}/listeners/{listenerId}
+- endpoint added
+
+#### POST /load-balancers/{id}/members
+- endpoint added
+
+#### DELETE /load-balancers/{id}/members/{portId}
+- endpoint added
+
+#### GET /routers/{id}/usage
+- added the optional property `data/clusters/items/load_balancers` to the response with the `200` status
+
+#### POST /vms
+- :warning: removed the enum value `block` of the request property `disks/items/type`
+- :warning: removed the enum value `file` of the request property `disks/items/type`
+- added the non-success response with the status `503`
+
+#### PATCH /vms/{id}
+- :warning: removed the enum value `block` of the request property `disks/items/type`
+- :warning: removed the enum value `file` of the request property `disks/items/type`
+- added the non-success response with the status `503`
+
+#### GET /vms/{id}/cloud-init
+- added the optional property `data/user_data_hidden` to the response with the `200` status
+
+#### PUT /vms/{id}/cloud-init
+- added the optional property `data/user_data_hidden` to the response with the `200` status
+
+#### GET /vms/{id}/windows-setup
+- added the optional property `data/script_hidden` to the response with the `200` status
+
+#### PUT /vms/{id}/windows-setup
+- added the optional property `data/script_hidden` to the response with the `200` status
+
 ## 0.7.0-rc.1
 
 Built from the Uru 0.7 release line.
