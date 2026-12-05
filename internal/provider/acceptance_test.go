@@ -188,15 +188,16 @@ func TestAccDatastore(t *testing.T) {
 	cfg := func(name string) string {
 		return fmt.Sprintf(`
 resource "uru_datastore" "d" {
-  name   = %q
-  type   = "dir"
-  config = { path = "/var/lib/uru/tfacc-ds" }
+  name = %q
+  type = "dir"
 }`, name)
 	}
 	accTest(t,
 		resource.TestStep{Config: cfg("tfacc-ds"), Check: resource.ComposeAggregateTestCheckFunc(
 			resource.TestCheckResourceAttr("uru_datastore.d", "type", "dir"),
-			resource.TestCheckResourceAttr("uru_datastore.d", "config.path", "/var/lib/uru/tfacc-ds"),
+			// None sent and none invented on read: a dir datastore made without
+			// a path stays without one.
+			resource.TestCheckNoResourceAttr("uru_datastore.d", "config.path"),
 		)},
 		resource.TestStep{Config: cfg("tfacc-ds-2"), Check: resource.TestCheckResourceAttr("uru_datastore.d", "name", "tfacc-ds-2")},
 		// Each node reports mounting the datastore when it gets to it, which
@@ -216,9 +217,8 @@ resource "uru_folder" "vms" {
 }
 
 resource "uru_datastore" "d" {
-  name   = "tfacc-vm-ds-%[2]s"
-  type   = "dir"
-  config = { path = "/var/lib/uru/tfacc-vm-ds-%[2]s" }
+  name = "tfacc-vm-ds-%[2]s"
+  type = "dir"
 }
 
 resource "uru_network" "n" {
@@ -277,9 +277,8 @@ func TestAccVMFailedTaskFailsTheApply(t *testing.T) {
 func vmTwoDisksConfig(disks string, network string) string {
 	return `
 resource "uru_datastore" "d" {
-  name   = "tfacc-ident-ds"
-  type   = "dir"
-  config = { path = "/var/lib/uru/tfacc-ident-ds" }
+  name = "tfacc-ident-ds"
+  type = "dir"
 }
 
 resource "uru_network" "a" {
