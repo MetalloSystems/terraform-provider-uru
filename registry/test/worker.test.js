@@ -83,6 +83,12 @@ async function get(path, objs = objects) {
   return worker.fetch(new Request(`https://registry.metallo.systems${path}`), { REGISTRY: bucket(objs) });
 }
 
+test("the root redirects to the latest docs", async () => {
+  const res = await get("/");
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get("location"), "https://registry.metallo.systems/uru/latest/docs");
+});
+
 test("service discovery names the providers API", async () => {
   const res = await get("/.well-known/terraform.json");
   assert.equal(res.status, 200);
@@ -234,7 +240,7 @@ test("docs of an unknown page or provider are 404", async () => {
 });
 
 test("anything else is 404, and only GET and HEAD are served", async () => {
-  assert.equal((await get("/")).status, 404);
+  assert.equal((await get("/nothing")).status, 404);
   const res = await worker.fetch(new Request("https://registry.metallo.systems/.well-known/terraform.json", { method: "POST" }), {
     REGISTRY: bucket(objects),
   });

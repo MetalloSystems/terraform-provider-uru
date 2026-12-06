@@ -33,6 +33,9 @@ function pathParts(pathname) {
 }
 
 async function route(parts, url, bucket) {
+  if (parts.length === 0) {
+    return Response.redirect(new URL("/uru/latest/docs", url), 302);
+  }
   if (parts.join("/") === ".well-known/terraform.json") {
     return json({ "providers.v1": "/v1/providers/" });
   }
